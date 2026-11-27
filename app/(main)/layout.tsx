@@ -1,9 +1,6 @@
-import { cookies } from "next/headers"
-
 import { AppHeader } from "@/components/custom/app-header"
 import { AppSidebar } from "@/components/custom/app-sidebar"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
-
 
 const user = {
   name: "Board Member",
@@ -16,14 +13,13 @@ export default async function MainLayout({
 }: {
   children: React.ReactNode
 }) {
-
-
   return (
     <SidebarProvider defaultOpen={true}>
       <AppSidebar user={user} />
-      <SidebarInset>
+      {/* Pale blue canvas from the illustration */}
+      <SidebarInset className="bg-[#F2F9FE] dark:bg-background">
         <AppHeader />
-        <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
+        <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 p-4 md:p-8">
           {children}
         </main>
       </SidebarInset>
