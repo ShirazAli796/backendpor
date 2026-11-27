@@ -6,17 +6,14 @@ import { usePathname } from "next/navigation";
 import {
   Activity,
   BookOpen,
-  Calendar,
   ChevronsUpDown,
-  FileText,
-  Gavel,
   LayoutDashboard,
   LifeBuoy,
   LogOut,
-  ShieldCheck,
-  Users,
   ClockFading,
-  Vote,
+  Webhook,
+  Bolt,
+  QuestionMark 
 } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -64,10 +61,12 @@ const navIntegrations: NavItem[] = [
   },
   { title: "Documents", href: "/documents", icon: BookOpen },
   { title: "Cron jobs", href: "/cronjobs", icon: ClockFading },
+  { title: "Web hooks", href: "/webhooks", icon: Webhook },
 ];
 
 const navManage: NavItem[] = [
-  { title: "Support", href: "/support", icon: LifeBuoy },
+  { title: "Support", href: "/support", icon: QuestionMark },
+  { title: "Settings", href: "/settings", icon: Bolt },
 ];
 
 type User = { name: string; email: string; avatar?: string };
@@ -93,7 +92,6 @@ export function AppSidebar({
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" render={<Link href="/dashboard" />}>
-              
               <div className="grid flex-1 text-left leading-tight">
                 <span className="truncate text-sm font-semibold tracking-tight text-white">
                   Integration Portal
