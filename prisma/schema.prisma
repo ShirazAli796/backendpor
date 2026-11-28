@@ -8,16 +8,39 @@ datasource db {
   provider = "postgresql"
 }
 
+
+enum Environment {
+  Production
+  Staging
+  Development
+}
+
+enum JobStatus {
+  operational
+  paused
+  failed
+}
+
+enum JobState {
+  active
+  idle
+  running
+}
+
+
+
 model User {
   id            String    @id
   name          String
   email         String
   emailVerified Boolean   @default(false)
   image         String?
+   role          String    @default("VIEWER")
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   sessions      Session[]
   accounts      Account[]
+  documents Document[]
 
   @@unique([email])
   @@map("user")
@@ -69,4 +92,142 @@ model Verification {
 
   @@index([identifier])
   @@map("verification")
+}
+
+model Webhook {
+  id          String   @id
+  title       String
+  method      String   @default("POST")
+  path        String
+  service     String
+  client      String
+  environment String   @default("Production")
+  url         String? 
+
+  status      String   @default("operational")
+  activity    String   @default("active")
+
+  latencyMs   Int
+  uptime      String
+
+  createdOn   DateTime @default(now())
+  description String
+
+  bars        Int[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  documents Document[]
+
+  @@map("webhooks")
+}
+
+
+model WebhookEndpoint {
+  id            String   @id
+  name          String
+  url           String
+  client        String
+  environment   String   @default("Production")
+
+  events        String[]
+  secret        String
+
+  status        String   @default("active")
+  successRate   Float    @default(100.0)
+
+  lastDelivery  String?
+  lastCode      Int?
+
+  createdOn     DateTime @default(now())
+  samplePayload Json
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([client])
+  @@index([status])
+  @@map("webhook_endpoints")
+}
+
+
+model CronJob {
+  id              String   @id
+  name            String
+  schedule        String
+  target          String
+  service         String
+  client          String
+
+  environment     Environment
+  status          JobStatus
+  state           JobState
+
+  lastDurationMs  Int?
+  lastRun         DateTime?
+  nextRun         DateTime?
+  createdOn       DateTime @default(now())
+
+  description     String
+  runs            Int[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  documents Document[]
+
+  @@index([client])
+  @@index([status])
+  @@index([state])
+  @@index([environment])
+  @@map("cron_jobs")
+}
+
+enum DocCategory {
+  Guides
+  Reference
+  SDKs
+  Runbooks
+  Changelog
+}
+
+enum IntegrationKind {
+  API
+  CronJob
+}
+
+model Document {
+  id           String          @id @default(cuid())
+  title        String
+  slug         String          @unique
+  description  String
+  category     DocCategory     @default(Reference)
+  kind         IntegrationKind @default(API)
+  apiReference String
+  clientName   String          @default("All Platform Clients")
+  version      String          @default("v2.14.0")
+  href         String
+  highlights   String[]        @default([])
+
+  // Optional file metadata & payload
+  fileName     String?
+  fileSize     Int?
+  fileMimeType String?
+  fileContent  String?
+
+  // Optional relations to existing integration entities
+  webhookId    String?
+  webhook      Webhook?        @relation(fields: [webhookId], references: [id], onDelete: SetNull)
+  cronJobId    String?
+  cronJob      CronJob?        @relation(fields: [cronJobId], references: [id], onDelete: SetNull)
+  authorId     String?
+  author       User?           @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  createdDate  DateTime        @default(now())
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@index([category])
+  @@index([kind])
+  @@index([clientName])
+  @@map("documents")
 }

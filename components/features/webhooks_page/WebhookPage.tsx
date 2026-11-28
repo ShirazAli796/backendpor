@@ -560,7 +560,7 @@ export default function WebhooksPage() {
             key={s.label}
             className={`p-5 transition-all hover:-translate-y-0.5 hover:border-[#5BB5F5] hover:shadow-md hover:shadow-[#0A84D6]/10 ${card}`}
           >
-            <div className="flex size-10 items-center justify-center rounded-lg bg-gradient-to-br from-[#0B4F9C] to-[#1EA7E8] text-white shadow-sm">
+            <div className="flex size-10 items-center justify-center rounded-lg bg-linear-to-br from-[#0B4F9C] to-[#1EA7E8] text-white shadow-sm">
               <s.icon className="size-5" />
             </div>
             <p className="mt-4 text-3xl font-semibold tracking-tight text-[#0B4F9C] dark:text-foreground">
@@ -602,7 +602,7 @@ export default function WebhooksPage() {
         </header>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[780px] text-sm">
+          <table className="w-full min-w-195 text-sm">
             <thead>
               <tr className="border-b border-[#E8F5FE] text-left text-[11px] uppercase tracking-wider text-muted-foreground dark:border-border">
                 <th className="py-3 pl-5 pr-3 font-medium">

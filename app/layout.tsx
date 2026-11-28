@@ -23,7 +23,7 @@ const poppins = Poppins({
 export const metadata: Metadata = {
   title: {
     default:
-      "Integration Portal — API Orchestration, Webhooks & Access Control",
+      "Integration Portal",
     template: "%s | Integration Portal",
   },
   description:

@@ -11,6 +11,8 @@ import {
   ChevronRight,
   Clock,
   Gauge,
+  Globe,
+  Loader2,
   Plus,
   Search,
   Server,
@@ -25,11 +27,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-/*
-  Palette: deep #0B4F9C · bright #0A84D6 · sky #1EA7E8 · light #5BB5F5
-           tint #CFEAFB · pale #E8F5FE · canvas #F2F9FE
-*/
-
 type Status = "operational" | "degraded" | "down";
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 type ActivityState = "active" | "idle";
@@ -39,6 +36,7 @@ type EndpointItem = {
   title: string;
   method: HttpMethod;
   path: string;
+  url?: string;
   service: string;
   client: string;
   environment: "Production" | "Staging";
@@ -68,128 +66,6 @@ const stats = [
     icon: Activity,
   },
   { label: "Error Rate", value: "0.12%", hint: "5xx + timeouts", icon: Gauge },
-];
-
-const initialEndpoints: EndpointItem[] = [
-  {
-    id: "ep-payments",
-    title: "Payment Authorization Gateway",
-    method: "POST",
-    path: "/v2/payments",
-    service: "Payments",
-    client: "Northstar Commerce",
-    environment: "Production",
-    status: "degraded",
-    activity: "active",
-    latencyMs: 812,
-    uptime: "99.41%",
-    createdOn: "2026-08-14 09:30 UTC",
-    description:
-      "Authorizes card and wallet charges, records idempotency keys, and triggers ledger settlement events.",
-    bars: [30, 34, 32, 40, 45, 52, 60, 72, 85, 92, 88, 95],
-  },
-  {
-    id: "ep-customers",
-    title: "Customer Directory Sync",
-    method: "GET",
-    path: "/v2/customers",
-    service: "CRM Sync",
-    client: "Atlas Retail Group",
-    environment: "Production",
-    status: "operational",
-    activity: "active",
-    latencyMs: 96,
-    uptime: "99.99%",
-    createdOn: "2026-07-02 14:15 UTC",
-    description:
-      "Fetches normalized customer profiles, account tiers, and billing contacts with cursor pagination.",
-    bars: [40, 38, 42, 36, 40, 39, 41, 37, 40, 38, 36, 39],
-  },
-  {
-    id: "ep-webhooks",
-    title: "Outbound Webhook Dispatcher",
-    method: "POST",
-    path: "/v2/webhooks/deliver",
-    service: "Webhooks",
-    client: "Vanguard Logistics",
-    environment: "Production",
-    status: "operational",
-    activity: "active",
-    latencyMs: 148,
-    uptime: "99.95%",
-    createdOn: "2026-09-19 11:05 UTC",
-    description:
-      "Signs outbound HMAC-SHA256 event payloads and dispatches shipment state updates with exponential backoff.",
-    bars: [50, 48, 62, 70, 55, 50, 46, 44, 47, 45, 43, 46],
-  },
-  {
-    id: "ep-orders",
-    title: "Order Fulfillment Feed",
-    method: "GET",
-    path: "/v2/orders",
-    service: "Orders",
-    client: "Northstar Commerce",
-    environment: "Production",
-    status: "operational",
-    activity: "active",
-    latencyMs: 121,
-    uptime: "99.98%",
-    createdOn: "2026-06-11 08:45 UTC",
-    description:
-      "Retrieves order line items, fulfillment status, and invoice references for partner storefronts.",
-    bars: [35, 37, 36, 40, 42, 38, 36, 35, 39, 37, 36, 35],
-  },
-  {
-    id: "ep-erp",
-    title: "Legacy ERP Inventory Bridge",
-    method: "POST",
-    path: "/v1/legacy/sync",
-    service: "Legacy ERP",
-    client: "Meridian Manufacturing",
-    environment: "Production",
-    status: "down",
-    activity: "idle",
-    latencyMs: null,
-    uptime: "97.20%",
-    createdOn: "2026-05-03 16:20 UTC",
-    description:
-      "Batch-pushes nightly inventory adjustments and warehouse cost centers into the on-premise ERP bridge.",
-    bars: [40, 42, 45, 50, 60, 80, 100, 100, 100, 100, 100, 100],
-  },
-  {
-    id: "ep-refunds",
-    title: "Refunds & Chargebacks API",
-    method: "POST",
-    path: "/v2/refunds",
-    service: "Payments",
-    client: "Harbor FinTech",
-    environment: "Production",
-    status: "operational",
-    activity: "active",
-    latencyMs: 134,
-    uptime: "99.96%",
-    createdOn: "2026-10-01 10:12 UTC",
-    description:
-      "Processes full and partial refunds against settled transactions and updates audit trail records.",
-    bars: [32, 35, 33, 36, 34, 38, 35, 34, 36, 33, 35, 34],
-  },
-  {
-    id: "ep-inventory",
-    title: "Warehouse Stock Snapshot",
-    method: "GET",
-    path: "/v2/inventory/stock",
-    service: "Inventory",
-    client: "Vanguard Logistics",
-    environment: "Staging",
-    status: "operational",
-    activity: "idle",
-    latencyMs: 88,
-    uptime: "100.00%",
-    createdOn: "2026-11-08 07:50 UTC",
-    description:
-      "Returns real-time SKU availability across regional fulfillment hubs prior to staging deployments.",
-    bars: [28, 30, 29, 31, 27, 29, 30, 28, 29, 31, 28, 29],
-  },
 ];
 
 const chartSeries = [
@@ -262,6 +138,15 @@ const inputCls =
 const selectTriggerCls =
   "h-9 w-full rounded-lg border border-[#CFEAFB] bg-background px-3 text-sm text-foreground focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 dark:border-border";
 
+function isValidOptionalUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 function TelemetryChart({ metric }: { metric: "latency" | "requests" }) {
   const width = 640;
   const height = 210;
@@ -282,16 +167,16 @@ function TelemetryChart({ metric }: { metric: "latency" | "requests" }) {
   };
 
   const primaryCoords = chartSeries.map((d, i) =>
-    toPoint(i, metric === "latency" ? d.p95 : d.reqs)
+    toPoint(i, metric === "latency" ? d.p95 : d.reqs),
   );
   const secondaryCoords = chartSeries.map((d, i) =>
-    toPoint(i, metric === "latency" ? d.p50 : Math.round(d.reqs * 0.72))
+    toPoint(i, metric === "latency" ? d.p50 : Math.round(d.reqs * 0.72)),
   );
 
   const linePath = (pts: readonly (readonly [number, number])[]) =>
     pts
       .map(
-        ([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`
+        ([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`,
       )
       .join(" ");
 
@@ -311,7 +196,7 @@ function TelemetryChart({ metric }: { metric: "latency" | "requests" }) {
     <div className="w-full overflow-x-auto">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="h-52 w-full min-w-[460px] select-none"
+        className="h-52 w-full min-w-115 select-none"
         role="img"
         aria-label={
           metric === "latency"
@@ -393,22 +278,30 @@ function TelemetryChart({ metric }: { metric: "latency" | "requests" }) {
 }
 
 export default function ApiMonitoringPage() {
-  const [endpoints, setEndpoints] =
-    React.useState<EndpointItem[]>(initialEndpoints);
+  const [endpoints, setEndpoints] = React.useState<EndpointItem[]>([]);
+  const [totalCount, setTotalCount] = React.useState(0);
+  const [totalPages, setTotalPages] = React.useState(1);
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [fetchError, setFetchError] = React.useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = React.useState(0);
+
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [debouncedQuery, setDebouncedQuery] = React.useState("");
   const [page, setPage] = React.useState(1);
   const [activeDetailId, setActiveDetailId] = React.useState<string | null>(
-    null
+    null,
   );
   const [chartMetric, setChartMetric] = React.useState<"latency" | "requests">(
-    "latency"
+    "latency",
   );
 
   // Add API modal state
   const [isAddOpen, setIsAddOpen] = React.useState(false);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [title, setTitle] = React.useState("");
   const [method, setMethod] = React.useState<HttpMethod>("GET");
   const [path, setPath] = React.useState("");
+  const [url, setUrl] = React.useState("");
   const [service, setService] = React.useState("");
   const [client, setClient] = React.useState("");
   const [environment, setEnvironment] = React.useState<
@@ -420,26 +313,71 @@ export default function ApiMonitoringPage() {
   const [description, setDescription] = React.useState("");
   const [formError, setFormError] = React.useState<string | null>(null);
 
-  const filteredEndpoints = React.useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return endpoints;
-    return endpoints.filter(
-      (ep) =>
-        ep.title.toLowerCase().includes(q) ||
-        ep.path.toLowerCase().includes(q) ||
-        ep.service.toLowerCase().includes(q) ||
-        ep.client.toLowerCase().includes(q) ||
-        ep.description.toLowerCase().includes(q)
-    );
-  }, [endpoints, searchQuery]);
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchQuery.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredEndpoints.length / PAGE_SIZE));
+  React.useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadEndpoints() {
+      setIsLoading(true);
+      setFetchError(null);
+
+      try {
+        const params = new URLSearchParams({
+          page: String(page),
+          pageSize: String(PAGE_SIZE),
+        });
+        if (debouncedQuery) {
+          params.set("q", debouncedQuery);
+        }
+
+        const res = await fetch(`/api/endpoints?${params.toString()}`, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to load monitored endpoints.");
+        }
+
+        const items: EndpointItem[] = Array.isArray(data.items)
+          ? data.items
+          : [];
+        const nextTotalPages = Math.max(
+          1,
+          Number(data.pagination?.totalPages ?? 1),
+        );
+
+        setEndpoints(items);
+        setTotalCount(Number(data.pagination?.total ?? items.length));
+        setTotalPages(nextTotalPages);
+
+        if (page > nextTotalPages) {
+          setPage(nextTotalPages);
+        }
+      } catch (err) {
+        if ((err as Error).name === "AbortError") return;
+        setFetchError(
+          err instanceof Error ? err.message : "Failed to load endpoints.",
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    loadEndpoints();
+    return () => controller.abort();
+  }, [page, debouncedQuery, refreshTick]);
+
   const safePage = Math.min(page, totalPages);
-  const paginatedEndpoints = React.useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return filteredEndpoints.slice(start, start + PAGE_SIZE);
-  }, [filteredEndpoints, safePage]);
-
   const selectedDetail =
     endpoints.find((ep) => ep.id === activeDetailId) ?? null;
 
@@ -448,8 +386,8 @@ export default function ApiMonitoringPage() {
       prev.map((ep) =>
         ep.id === id
           ? { ...ep, activity: ep.activity === "active" ? "idle" : "active" }
-          : ep
-      )
+          : ep,
+      ),
     );
   };
 
@@ -457,6 +395,7 @@ export default function ApiMonitoringPage() {
     setTitle("");
     setMethod("GET");
     setPath("");
+    setUrl("");
     setService("");
     setClient("");
     setEnvironment("Production");
@@ -465,59 +404,104 @@ export default function ApiMonitoringPage() {
     setLatencyInput("120");
     setDescription("");
     setFormError(null);
+    setIsSubmitting(false);
   };
 
-  const handleAddApi = (e: React.FormEvent) => {
-    e.preventDefault();
+  const validateForm = (): string | null => {
     const cleanTitle = title.trim();
     const cleanPath = path.trim();
+    const cleanUrl = url.trim();
     const cleanService = service.trim();
     const cleanClient = client.trim();
-    const cleanDesc = description.trim();
 
-    if (!cleanPath.startsWith("/")) {
-      setFormError("Endpoint path must start with '/'.");
+    if (!cleanTitle) {
+      return "Please enter an API title.";
+    }
+    if (!cleanClient) {
+      return "Please enter a client name.";
+    }
+    if (!cleanPath) {
+      return "Please enter an endpoint path.";
+    }
+    if (!cleanPath.startsWith("/") || /\s/.test(cleanPath)) {
+      return "Endpoint path must start with '/' and cannot contain spaces.";
+    }
+    if (cleanUrl && !isValidOptionalUrl(cleanUrl)) {
+      return "Base URL must be a valid http:// or https:// URL.";
+    }
+    if (!cleanService) {
+      return "Please enter a service name.";
+    }
+
+    if (status !== "down") {
+      const numericLatency = Number(latencyInput);
+      if (
+        !latencyInput.trim() ||
+        Number.isNaN(numericLatency) ||
+        !Number.isFinite(numericLatency) ||
+        numericLatency < 1
+      ) {
+        return "Latency must be a valid number greater than or equal to 1 ms.";
+      }
+    }
+
+    return null;
+  };
+
+  const handleAddApi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    const validationMessage = validateForm();
+    if (validationMessage) {
+      setFormError(validationMessage);
       return;
     }
-    if (!cleanService || !cleanClient) {
-      setFormError("Please enter both a service name and client.");
-      return;
+
+    setFormError(null);
+    setIsSubmitting(true);
+
+    try {
+      const res = await fetch("/api/endpoints", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: title.trim(),
+          client: client.trim(),
+          method,
+          path: path.trim(),
+          url: url.trim() || undefined,
+          service: service.trim(),
+          environment,
+          activity,
+          status,
+          latencyMs:
+            status === "down" ? null : Math.round(Number(latencyInput)),
+          description: description.trim(),
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to register endpoint.");
+      }
+
+      setIsAddOpen(false);
+      resetForm();
+
+      if (page === 1) {
+        setRefreshTick((t) => t + 1);
+      } else {
+        setPage(1);
+      }
+    } catch (err) {
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : "Failed to register endpoint. Please try again.",
+      );
+      setIsSubmitting(false);
     }
-
-    const parsedLatency =
-      status === "down" ? null : Math.max(1, Number(latencyInput) || 120);
-
-    const now = new Date();
-    const formattedDate = `${now.toISOString().slice(0, 10)} ${now
-      .toISOString()
-      .slice(11, 16)} UTC`;
-
-    const newItem: EndpointItem = {
-      id: `ep-${Date.now()}`,
-      title: cleanTitle || `${cleanService} Endpoint`,
-      method,
-      path: cleanPath,
-      service: cleanService,
-      client: cleanClient,
-      environment,
-      status,
-      activity,
-      latencyMs: parsedLatency,
-      uptime: status === "operational" ? "100.00%" : "98.50%",
-      createdOn: formattedDate,
-      description:
-        cleanDesc ||
-        `Monitored ${method} endpoint for ${cleanClient} (${cleanService}).`,
-      bars:
-        status === "down"
-          ? [40, 45, 60, 80, 100, 100, 100, 100, 100, 100, 100, 100]
-          : [35, 38, 40, 37, 42, 39, 36, 41, 38, 37, 35, 38],
-    };
-
-    setEndpoints((prev) => [newItem, ...prev]);
-    setPage(1);
-    setIsAddOpen(false);
-    resetForm();
   };
 
   return (
@@ -535,13 +519,17 @@ export default function ApiMonitoringPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="inline-flex items-center gap-2 rounded-full border border-[#CFEAFB] bg-white px-3 py-1.5 text-xs font-medium text-[#0B4F9C] dark:border-border dark:bg-card dark:text-foreground">
+          <button
+            type="button"
+            onClick={() => setRefreshTick((t) => t + 1)}
+            className="inline-flex items-center gap-2 rounded-full border border-[#CFEAFB] bg-white px-3 py-1.5 text-xs font-medium text-[#0B4F9C] transition-colors hover:bg-[#F2F9FE] dark:border-border dark:bg-card dark:text-foreground"
+          >
             <span className="relative flex size-2">
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#1EA7E8] opacity-70" />
               <span className="relative inline-flex size-2 rounded-full bg-[#1EA7E8]" />
             </span>
-            Live · refreshed just now
-          </span>
+            {isLoading ? "Syncing..." : "Live · click to refresh"}
+          </button>
 
           <button
             type="button"
@@ -564,7 +552,7 @@ export default function ApiMonitoringPage() {
             key={s.label}
             className={`p-5 transition-all hover:-translate-y-0.5 hover:border-[#5BB5F5] hover:shadow-md hover:shadow-[#0A84D6]/10 ${card}`}
           >
-            <div className="flex size-10 items-center justify-center rounded-lg bg-gradient-to-br from-[#0B4F9C] to-[#1EA7E8] text-white shadow-sm">
+            <div className="flex size-10 items-center justify-center rounded-lg bg-linear-to-br from-[#0B4F9C] to-[#1EA7E8] text-white shadow-sm">
               <s.icon className="size-5" />
             </div>
             <p className="mt-4 text-3xl font-semibold tracking-tight text-[#0B4F9C] dark:text-foreground">
@@ -682,7 +670,7 @@ export default function ApiMonitoringPage() {
                 setSearchQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search path, client, service..."
+              placeholder="Search path, URL, client, service..."
               aria-label="Search API endpoints"
               className="h-8 w-full rounded-lg border border-[#CFEAFB] bg-[#F2F9FE]/70 pr-3 pl-8 text-xs text-foreground outline-none transition-colors focus:border-[#0A84D6] focus:bg-background dark:border-border dark:bg-muted/40"
             />
@@ -690,7 +678,7 @@ export default function ApiMonitoringPage() {
         </header>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[700px] text-sm">
+          <table className="w-full min-w-175 text-sm">
             <thead>
               <tr className="border-b border-[#E8F5FE] text-left text-[11px] uppercase tracking-wider text-muted-foreground dark:border-border">
                 <th className="py-3 pl-5 pr-3 font-medium">Endpoint</th>
@@ -705,17 +693,40 @@ export default function ApiMonitoringPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E8F5FE] dark:divide-border">
-              {paginatedEndpoints.length === 0 ? (
+              {isLoading ? (
                 <tr>
                   <td
                     colSpan={7}
                     className="px-5 py-10 text-center text-xs text-muted-foreground"
                   >
-                    No endpoints match &ldquo;{searchQuery}&rdquo;.
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="size-4 animate-spin text-[#0A84D6]" />
+                      Loading monitored endpoints...
+                    </span>
+                  </td>
+                </tr>
+              ) : fetchError ? (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-5 py-10 text-center text-xs text-red-600 dark:text-red-400"
+                  >
+                    {fetchError}
+                  </td>
+                </tr>
+              ) : endpoints.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-5 py-10 text-center text-xs text-muted-foreground"
+                  >
+                    {debouncedQuery
+                      ? `No endpoints match "${debouncedQuery}".`
+                      : "No monitored endpoints yet. Click Add API to register one."}
                   </td>
                 </tr>
               ) : (
-                paginatedEndpoints.map((e) => {
+                endpoints.map((e) => {
                   const st = statusStyle[e.status];
 
                   return (
@@ -800,25 +811,20 @@ export default function ApiMonitoringPage() {
           <span className="tabular-nums">
             Showing{" "}
             <strong className="text-foreground">
-              {filteredEndpoints.length === 0
-                ? 0
-                : (safePage - 1) * PAGE_SIZE + 1}
+              {totalCount === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}
             </strong>
             –
             <strong className="text-foreground">
-              {Math.min(safePage * PAGE_SIZE, filteredEndpoints.length)}
+              {Math.min(safePage * PAGE_SIZE, totalCount)}
             </strong>{" "}
-            of{" "}
-            <strong className="text-foreground">
-              {filteredEndpoints.length}
-            </strong>{" "}
+            of <strong className="text-foreground">{totalCount}</strong>{" "}
             endpoints
           </span>
 
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              disabled={safePage <= 1}
+              disabled={safePage <= 1 || isLoading}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               className="inline-flex h-7 items-center gap-1 rounded-md border border-[#CFEAFB] bg-white px-2.5 font-medium text-foreground transition-colors hover:bg-[#F2F9FE] disabled:pointer-events-none disabled:opacity-40 dark:border-border dark:bg-card"
             >
@@ -830,7 +836,7 @@ export default function ApiMonitoringPage() {
             </span>
             <button
               type="button"
-              disabled={safePage >= totalPages}
+              disabled={safePage >= totalPages || isLoading}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               className="inline-flex h-7 items-center gap-1 rounded-md border border-[#CFEAFB] bg-white px-2.5 font-medium text-foreground transition-colors hover:bg-[#F2F9FE] disabled:pointer-events-none disabled:opacity-40 dark:border-border dark:bg-card"
             >
@@ -859,7 +865,8 @@ export default function ApiMonitoringPage() {
                 onClick={() => toggleActivity(selectedDetail.id)}
                 className="mr-auto h-9 rounded-lg border border-[#CFEAFB] bg-white px-3.5 text-xs font-semibold text-[#0B4F9C] transition-colors hover:bg-[#F2F9FE] dark:border-border dark:bg-card dark:text-foreground"
               >
-                Set as {selectedDetail.activity === "active" ? "Idle" : "Active"}
+                Set as{" "}
+                {selectedDetail.activity === "active" ? "Idle" : "Active"}
               </button>
               <button
                 type="button"
@@ -882,6 +889,18 @@ export default function ApiMonitoringPage() {
                 {selectedDetail.description}
               </p>
             </div>
+
+            {selectedDetail.url && (
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Base URL
+                </p>
+                <p className="mt-1 inline-flex items-center gap-1.5 font-mono text-xs text-[#0A6AC0] dark:text-sky-300">
+                  <Globe className="size-3.5 shrink-0" />
+                  {selectedDetail.url}
+                </p>
+              </div>
+            )}
 
             <dl className="grid grid-cols-2 gap-3 rounded-lg border border-[#E8F5FE] bg-[#F2F9FE]/60 p-3.5 text-xs dark:border-border dark:bg-muted/30">
               <div>
@@ -932,29 +951,39 @@ export default function ApiMonitoringPage() {
       {/* Add API Modal */}
       <Modal
         open={isAddOpen}
-        onClose={() => setIsAddOpen(false)}
+        onClose={() => {
+          if (!isSubmitting) setIsAddOpen(false);
+        }}
         title="Add API Endpoint"
         description="Register an endpoint and assign it to a client for health and latency monitoring."
         footer={
           <>
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={() => setIsAddOpen(false)}
-              className="h-9 rounded-lg border border-[#CFEAFB] bg-background px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted dark:border-border"
+              className="h-9 rounded-lg border border-[#CFEAFB] bg-background px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-50 dark:border-border"
             >
               Cancel
             </button>
             <button
               type="submit"
               form="add-api-form"
-              className="h-9 rounded-lg bg-[#0A84D6] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0B4F9C]"
+              disabled={isSubmitting}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0A84D6] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0B4F9C] disabled:pointer-events-none disabled:opacity-70"
             >
-              Save Endpoint
+              {isSubmitting && <Loader2 className="size-3.5 animate-spin" />}
+              {isSubmitting ? "Saving..." : "Save Endpoint"}
             </button>
           </>
         }
       >
-        <form id="add-api-form" onSubmit={handleAddApi} className="space-y-4">
+        <form
+          id="add-api-form"
+          noValidate
+          onSubmit={handleAddApi}
+          className="space-y-4"
+        >
           {formError && (
             <div
               role="alert"
@@ -966,26 +995,36 @@ export default function ApiMonitoringPage() {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium">API Title</label>
+              <label className="mb-1 block text-xs font-medium">
+                API Title <span className="text-red-500">*</span>
+              </label>
               <input
                 type="text"
+                disabled={isSubmitting}
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  if (formError) setFormError(null);
+                }}
                 placeholder="e.g. Invoice Settlement API"
-                className={inputCls}
-                required
+                className={`${inputCls} disabled:opacity-60`}
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium">Client</label>
+              <label className="mb-1 block text-xs font-medium">
+                Client <span className="text-red-500">*</span>
+              </label>
               <input
                 type="text"
+                disabled={isSubmitting}
                 value={client}
-                onChange={(e) => setClient(e.target.value)}
+                onChange={(e) => {
+                  setClient(e.target.value);
+                  if (formError) setFormError(null);
+                }}
                 placeholder="e.g. Northstar Commerce"
-                className={inputCls}
-                required
+                className={`${inputCls} disabled:opacity-60`}
               />
             </div>
           </div>
@@ -994,6 +1033,7 @@ export default function ApiMonitoringPage() {
             <div>
               <label className="mb-1 block text-xs font-medium">Method</label>
               <Select
+                disabled={isSubmitting}
                 value={method}
                 onValueChange={(val) => setMethod(val as HttpMethod)}
               >
@@ -1012,29 +1052,57 @@ export default function ApiMonitoringPage() {
 
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium">
-                Endpoint Path
+                Endpoint Path <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
+                disabled={isSubmitting}
                 value={path}
-                onChange={(e) => setPath(e.target.value)}
+                onChange={(e) => {
+                  setPath(e.target.value);
+                  if (formError) setFormError(null);
+                }}
                 placeholder="/v2/invoices/sync"
-                className={`${inputCls} font-mono`}
-                required
+                className={`${inputCls} font-mono disabled:opacity-60`}
               />
             </div>
           </div>
 
+          <div>
+            <label className="mb-1 block text-xs font-medium">
+              Base URL{" "}
+              <span className="text-[11px] font-normal text-muted-foreground">
+                (optional)
+              </span>
+            </label>
+            <input
+              type="url"
+              disabled={isSubmitting}
+              value={url}
+              onChange={(e) => {
+                setUrl(e.target.value);
+                if (formError) setFormError(null);
+              }}
+              placeholder="https://api.example.com"
+              className={`${inputCls} font-mono disabled:opacity-60`}
+            />
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium">Service</label>
+              <label className="mb-1 block text-xs font-medium">
+                Service <span className="text-red-500">*</span>
+              </label>
               <input
                 type="text"
+                disabled={isSubmitting}
                 value={service}
-                onChange={(e) => setService(e.target.value)}
+                onChange={(e) => {
+                  setService(e.target.value);
+                  if (formError) setFormError(null);
+                }}
                 placeholder="e.g. Billing Engine"
-                className={inputCls}
-                required
+                className={`${inputCls} disabled:opacity-60`}
               />
             </div>
 
@@ -1043,6 +1111,7 @@ export default function ApiMonitoringPage() {
                 Environment
               </label>
               <Select
+                disabled={isSubmitting}
                 value={environment}
                 onValueChange={(val) =>
                   setEnvironment(val as "Production" | "Staging")
@@ -1063,6 +1132,7 @@ export default function ApiMonitoringPage() {
             <div>
               <label className="mb-1 block text-xs font-medium">Mode</label>
               <Select
+                disabled={isSubmitting}
                 value={activity}
                 onValueChange={(val) => setActivity(val as ActivityState)}
               >
@@ -1079,8 +1149,12 @@ export default function ApiMonitoringPage() {
             <div>
               <label className="mb-1 block text-xs font-medium">Status</label>
               <Select
+                disabled={isSubmitting}
                 value={status}
-                onValueChange={(val) => setStatus(val as Status)}
+                onValueChange={(val) => {
+                  setStatus(val as Status);
+                  if (formError) setFormError(null);
+                }}
               >
                 <SelectTrigger className={selectTriggerCls}>
                   <SelectValue />
@@ -1100,9 +1174,12 @@ export default function ApiMonitoringPage() {
               <input
                 type="number"
                 min={1}
-                disabled={status === "down"}
+                disabled={isSubmitting || status === "down"}
                 value={status === "down" ? "" : latencyInput}
-                onChange={(e) => setLatencyInput(e.target.value)}
+                onChange={(e) => {
+                  setLatencyInput(e.target.value);
+                  if (formError) setFormError(null);
+                }}
                 placeholder={status === "down" ? "N/A" : "120"}
                 className={`${inputCls} disabled:opacity-50`}
               />
@@ -1115,10 +1192,11 @@ export default function ApiMonitoringPage() {
             </label>
             <textarea
               rows={3}
+              disabled={isSubmitting}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="What this API endpoint does, payload expectations, or client SLA notes..."
-              className="w-full rounded-lg border border-[#CFEAFB] bg-background p-3 text-sm text-foreground outline-none transition-colors focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 dark:border-border"
+              className="w-full rounded-lg border border-[#CFEAFB] bg-background p-3 text-sm text-foreground outline-none transition-colors focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 disabled:opacity-60 dark:border-border"
             />
           </div>
         </form>
