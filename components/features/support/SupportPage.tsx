@@ -12,14 +12,15 @@ import {
   ChevronRight,
   Clock,
   LifeBuoy,
+  Loader2,
   MessageSquare,
   Plus,
+  RefreshCw,
   Search,
   Server,
 } from "lucide-react";
 
 import { Modal } from "@/components/custom/modal";
-import { PortalLoading } from "@/components/custom/portal-loading";
 import {
   Select,
   SelectContent,
@@ -34,19 +35,36 @@ import {
 */
 
 type Priority = "low" | "normal" | "high" | "critical";
-type TicketStatus = "open" | "in-progress" | "resolved";
+type TicketStatus = "open" | "in_progress" | "resolved";
 type TicketCategory =
-  | "API & Endpoints"
-  | "Webhooks"
-  | "Credentials & Auth"
-  | "Rate Limits & Quotas"
-  | "Cron & Workers";
+  | "API_ENDPOINTS"
+  | "WEBHOOKS"
+  | "CREDENTIALS_AUTH"
+  | "RATE_LIMITS_QUOTAS"
+  | "CRON_WORKERS";
+
+type ApiSupportTicketRecord = {
+  id: string;
+  reference: string;
+  subject: string;
+  category: TicketCategory | string;
+  client: string;
+  priority: Priority;
+  status: TicketStatus | "in-progress";
+  endpointOrResource: string;
+  createdOn: string;
+  createdAt: string;
+  updatedAt: string;
+  description: string;
+  lastResponse: string;
+};
 
 type SupportTicket = {
   id: string;
   reference: string;
   subject: string;
-  category: TicketCategory;
+  category: string;
+  categoryValue: TicketCategory;
   client: string;
   priority: Priority;
   status: TicketStatus;
@@ -57,33 +75,24 @@ type SupportTicket = {
   lastResponse: string;
 };
 
+type TicketFormErrors = {
+  subject?: string;
+  client?: string;
+  endpointOrResource?: string;
+  category?: string;
+  priority?: string;
+  description?: string;
+  submit?: string;
+};
+
 const PAGE_SIZE = 5;
 
-const stats = [
-  {
-    label: "Open Tickets",
-    value: "3",
-    hint: "1 critical · 1 high priority",
-    icon: LifeBuoy,
-  },
-  {
-    label: "First Response",
-    value: "18 min",
-    hint: "SLA target: < 30 min",
-    icon: Clock,
-  },
-  {
-    label: "Resolved (30d)",
-    value: "42",
-    hint: "98.4% within SLA",
-    icon: CheckCircle2,
-  },
-  {
-    label: "Platform Status",
-    value: "99.97%",
-    hint: "All core regions healthy",
-    icon: Server,
-  },
+const CATEGORY_OPTIONS: { value: TicketCategory; label: string }[] = [
+  { value: "API_ENDPOINTS", label: "API & Endpoints" },
+  { value: "WEBHOOKS", label: "Webhooks" },
+  { value: "CREDENTIALS_AUTH", label: "Credentials & Auth" },
+  { value: "RATE_LIMITS_QUOTAS", label: "Rate Limits & Quotas" },
+  { value: "CRON_WORKERS", label: "Cron & Workers" },
 ];
 
 const quickChannels = [
@@ -104,105 +113,6 @@ const quickChannels = [
     desc: "Rotate secret keys or verify permissions",
     href: "/settings/api-keys",
     icon: MessageSquare,
-  },
-];
-
-const initialTickets: SupportTicket[] = [
-  {
-    id: "tkt-1",
-    reference: "SUP-1048",
-    subject: "Elevated p95 latency on POST /v2/payments",
-    category: "API & Endpoints",
-    client: "Northstar Commerce",
-    priority: "critical",
-    status: "in-progress",
-    endpointOrResource: "POST /v2/payments",
-    createdOn: "2026-11-28 00:12 UTC",
-    updatedAt: "6m ago",
-    description:
-      "Seeing intermittent 800ms–1100ms response times on live card authorizations since 00:05 UTC. Idempotency keys are preventing duplicates, but checkout timeouts are rising.",
-    lastResponse:
-      "Platform Engineering: Upstream gateway connection pool rebalanced; monitoring p95 recovery.",
-  },
-  {
-    id: "tkt-2",
-    reference: "SUP-1047",
-    subject: "Legacy ERP SFTP bridge connection refused",
-    category: "Cron & Workers",
-    client: "Meridian Manufacturing",
-    priority: "high",
-    status: "open",
-    endpointOrResource: "/jobs/erp/nightly-export",
-    createdOn: "2026-11-27 23:20 UTC",
-    updatedAt: "42m ago",
-    description:
-      "Nightly stock export job failed with ECONNREFUSED after IP allowlist update on the partner firewall.",
-    lastResponse:
-      "Awaiting confirmation of updated egress static IP allowlist from partner network team.",
-  },
-  {
-    id: "tkt-3",
-    reference: "SUP-1045",
-    subject: "Increase burst rate limit for Black Friday sync",
-    category: "Rate Limits & Quotas",
-    client: "Atlas Retail Group",
-    priority: "normal",
-    status: "in-progress",
-    endpointOrResource: "GET /v2/customers",
-    createdOn: "2026-11-27 16:45 UTC",
-    updatedAt: "3h ago",
-    description:
-      "Requesting temporary increase from 600 req/min to 2,400 req/min on the live key for seasonal catalog reconciliation.",
-    lastResponse:
-      "Quota review approved for Production tier; applying rate-limit override shortly.",
-  },
-  {
-    id: "tkt-4",
-    reference: "SUP-1042",
-    subject: "HMAC signature mismatch on shipment webhooks",
-    category: "Webhooks",
-    client: "Vanguard Logistics",
-    priority: "normal",
-    status: "resolved",
-    endpointOrResource: "POST /v2/webhooks/deliver",
-    createdOn: "2026-11-26 14:10 UTC",
-    updatedAt: "1d ago",
-    description:
-      "Webhook consumer returned 401 due to raw body JSON re-serialization before computing SHA-256 HMAC.",
-    lastResponse:
-      "Resolved: Partner switched to raw request buffer verification; 100% 200 OK deliveries confirmed.",
-  },
-  {
-    id: "tkt-5",
-    reference: "SUP-1039",
-    subject: "Add webhooks scope to Harbor FinTech live key",
-    category: "Credentials & Auth",
-    client: "Harbor FinTech",
-    priority: "low",
-    status: "resolved",
-    endpointOrResource: "sk_live_...9a12",
-    createdOn: "2026-11-25 11:05 UTC",
-    updatedAt: "2d ago",
-    description:
-      "Need guidance on rotating our existing live secret key to include the webhooks scope with zero downtime.",
-    lastResponse:
-      "Resolved: Issued secondary credential with webhooks scope and completed cutover.",
-  },
-  {
-    id: "tkt-6",
-    reference: "SUP-1036",
-    subject: "Sandbox test fixtures reset timing",
-    category: "Cron & Workers",
-    client: "Atlas Retail Group",
-    priority: "low",
-    status: "resolved",
-    endpointOrResource: "/jobs/qa/reset-fixtures",
-    createdOn: "2026-11-22 09:30 UTC",
-    updatedAt: "5d ago",
-    description:
-      "Confirming exact UTC window when Sunday staging fixtures are purged.",
-    lastResponse:
-      "Resolved: Scheduled every Sunday at 00:00 UTC; documented in runbook.",
   },
 ];
 
@@ -234,7 +144,7 @@ const ticketStatusStyle: Record<
     cls: "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400",
     dot: "bg-amber-500",
   },
-  "in-progress": {
+  in_progress: {
     label: "In Progress",
     cls: "bg-[#E8F5FE] text-[#0A6AC0] dark:bg-sky-500/15 dark:text-sky-300",
     dot: "bg-[#0A84D6]",
@@ -250,14 +160,82 @@ const card =
   "rounded-xl border border-[#CFEAFB] bg-card shadow-sm shadow-[#0A84D6]/5 dark:border-border";
 
 const inputCls =
-  "h-9 w-full rounded-lg border border-[#CFEAFB] bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 dark:border-border";
+  "h-9 w-full rounded-lg border border-[#CFEAFB] bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-border";
+
+const errorInputCls =
+  "border-red-400 focus:border-red-500 focus:ring-red-500/20 dark:border-red-500/60";
 
 const selectTriggerCls =
-  "h-9 w-full rounded-lg border border-[#CFEAFB] bg-background px-3 text-sm text-foreground focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 dark:border-border";
+  "h-9 w-full rounded-lg border border-[#CFEAFB] bg-background px-3 text-sm text-foreground focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-border";
+
+function normalizeStatus(raw: string): TicketStatus {
+  if (raw === "in-progress" || raw === "in_progress") return "in_progress";
+  if (raw === "resolved") return "resolved";
+  return "open";
+}
+
+function normalizeCategoryValue(raw: string): TicketCategory {
+  const match = CATEGORY_OPTIONS.find(
+    (c) => c.value === raw || c.label.toLowerCase() === raw.toLowerCase(),
+  );
+  return match ? match.value : "API_ENDPOINTS";
+}
+
+function getCategoryLabel(val: TicketCategory): string {
+  return (
+    CATEGORY_OPTIONS.find((c) => c.value === val)?.label ?? "API & Endpoints"
+  );
+}
+
+function formatUtcDate(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 16)} UTC`;
+}
+
+function formatRelative(iso?: string): string {
+  if (!iso) return "Just now";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const diffMins = Math.floor((Date.now() - d.getTime()) / 60_000);
+  if (diffMins < 1) return "Just now";
+  if (diffMins < 60) return `${diffMins}m ago`;
+  const diffHours = Math.floor(diffMins / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `${diffDays}d ago`;
+}
+
+function mapApiTicket(rec: ApiSupportTicketRecord): SupportTicket {
+  const catVal = normalizeCategoryValue(rec.category);
+  return {
+    id: rec.id,
+    reference: rec.reference,
+    subject: rec.subject,
+    category: getCategoryLabel(catVal),
+    categoryValue: catVal,
+    client: rec.client,
+    priority: rec.priority,
+    status: normalizeStatus(rec.status),
+    endpointOrResource: rec.endpointOrResource || "General Workspace",
+    createdOn: formatUtcDate(rec.createdOn || rec.createdAt),
+    updatedAt: formatRelative(rec.updatedAt || rec.createdAt),
+    description: rec.description,
+    lastResponse: rec.lastResponse,
+  };
+}
 
 export default function SupportPage() {
+  const [tickets, setTickets] = React.useState<SupportTicket[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
-  const [tickets, setTickets] = React.useState<SupportTicket[]>(initialTickets);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const [fetchError, setFetchError] = React.useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [updatingTicketId, setUpdatingTicketId] = React.useState<string | null>(
+    null,
+  );
+
   const [searchQuery, setSearchQuery] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<"all" | TicketStatus>(
     "all",
@@ -272,16 +250,86 @@ export default function SupportPage() {
   const [subject, setSubject] = React.useState("");
   const [client, setClient] = React.useState("");
   const [category, setCategory] =
-    React.useState<TicketCategory>("API & Endpoints");
+    React.useState<TicketCategory>("API_ENDPOINTS");
   const [priority, setPriority] = React.useState<Priority>("normal");
   const [endpointOrResource, setEndpointOrResource] = React.useState("");
   const [description, setDescription] = React.useState("");
-  const [formError, setFormError] = React.useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = React.useState<TicketFormErrors>({});
+
+  const loadTickets = React.useCallback(async (opts?: { silent?: boolean }) => {
+    const silent = opts?.silent ?? false;
+    if (silent) {
+      setIsRefreshing(true);
+    } else {
+      setIsLoading(true);
+    }
+    setFetchError(null);
+
+    try {
+      const res = await fetch("/api/support/tickets", {
+        method: "GET",
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to load support tickets.");
+      }
+      const records: ApiSupportTicketRecord[] = Array.isArray(data?.tickets)
+        ? data.tickets
+        : [];
+      setTickets(records.map(mapApiTicket));
+    } catch (err) {
+      setFetchError(
+        err instanceof Error ? err.message : "Unable to load support tickets.",
+      );
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, []);
 
   React.useEffect(() => {
-    const timer = setTimeout(() => setIsLoading(false), 300);
-    return () => clearTimeout(timer);
-  }, []);
+    void loadTickets();
+  }, [loadTickets]);
+
+  const stats = React.useMemo(() => {
+    const openOrActive = tickets.filter((t) => t.status !== "resolved").length;
+    const criticalOrHigh = tickets.filter(
+      (t) =>
+        t.status !== "resolved" &&
+        (t.priority === "critical" || t.priority === "high"),
+    ).length;
+    const resolvedCount = tickets.filter(
+      (t) => t.status === "resolved",
+    ).length;
+
+    return [
+      {
+        label: "Active Tickets",
+        value: String(openOrActive),
+        hint: `${criticalOrHigh} high/critical priority`,
+        icon: LifeBuoy,
+      },
+      {
+        label: "First Response",
+        value: "18 min",
+        hint: "SLA target: < 30 min",
+        icon: Clock,
+      },
+      {
+        label: "Resolved Tickets",
+        value: String(resolvedCount),
+        hint: `${tickets.length} total logged`,
+        icon: CheckCircle2,
+      },
+      {
+        label: "Platform Status",
+        value: "99.97%",
+        hint: "All core regions healthy",
+        icon: Server,
+      },
+    ];
+  }, [tickets]);
 
   const filteredTickets = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -308,83 +356,165 @@ export default function SupportPage() {
 
   const selectedTicket = tickets.find((t) => t.id === activeTicketId) ?? null;
 
-  const toggleTicketResolved = (id: string) => {
-    setTickets((prev) =>
-      prev.map((t) => {
-        if (t.id !== id) return t;
-        const nextStatus: TicketStatus =
-          t.status === "resolved" ? "open" : "resolved";
-        return {
-          ...t,
-          status: nextStatus,
-          updatedAt: "Just now",
-        };
-      }),
-    );
+  const clearFieldError = (field: keyof TicketFormErrors) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const toggleTicketResolved = async (ticket: SupportTicket) => {
+    if (updatingTicketId) return;
+    setUpdatingTicketId(ticket.id);
+
+    const nextStatus: TicketStatus =
+      ticket.status === "resolved" ? "open" : "resolved";
+
+    try {
+      const res = await fetch(
+        `/api/support/tickets/${encodeURIComponent(ticket.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: nextStatus }),
+        },
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.ticket) {
+          const updated = mapApiTicket(data.ticket as ApiSupportTicketRecord);
+          setTickets((prev) =>
+            prev.map((item) => (item.id === ticket.id ? updated : item)),
+          );
+          return;
+        }
+      }
+
+      setTickets((prev) =>
+        prev.map((item) =>
+          item.id === ticket.id
+            ? { ...item, status: nextStatus, updatedAt: "Just now" }
+            : item,
+        ),
+      );
+    } finally {
+      setUpdatingTicketId(null);
+    }
   };
 
   const resetForm = () => {
     setSubject("");
     setClient("");
-    setCategory("API & Endpoints");
+    setCategory("API_ENDPOINTS");
     setPriority("normal");
     setEndpointOrResource("");
     setDescription("");
-    setFormError(null);
+    setFieldErrors({});
   };
 
-  const handleCreateTicket = (e: React.FormEvent) => {
-    e.preventDefault();
+  const validateForm = (): TicketFormErrors => {
+    const errors: TicketFormErrors = {};
     const cleanSubject = subject.trim();
     const cleanClient = client.trim();
     const cleanResource = endpointOrResource.trim();
     const cleanDesc = description.trim();
 
-    if (!cleanSubject || !cleanClient) {
-      setFormError("Please enter both a ticket subject and client name.");
-      return;
+    if (!cleanSubject) {
+      errors.subject = "Ticket subject is required.";
+    } else if (cleanSubject.length < 4) {
+      errors.subject = "Subject must be at least 4 characters.";
+    } else if (cleanSubject.length > 140) {
+      errors.subject = "Subject must be 140 characters or fewer.";
     }
+
+    if (!cleanClient) {
+      errors.client = "Client name is required.";
+    } else if (cleanClient.length < 2) {
+      errors.client = "Client name must be at least 2 characters.";
+    } else if (cleanClient.length > 100) {
+      errors.client = "Client name must be 100 characters or fewer.";
+    }
+
+    if (cleanResource.length > 160) {
+      errors.endpointOrResource =
+        "Target resource must be 160 characters or fewer.";
+    }
+
     if (!cleanDesc) {
-      setFormError("Please describe the issue or integration request.");
-      return;
+      errors.description = "Issue description is required.";
+    } else if (cleanDesc.length < 10) {
+      errors.description = "Description must be at least 10 characters.";
+    } else if (cleanDesc.length > 2000) {
+      errors.description = "Description must be 2,000 characters or fewer.";
     }
 
-    const now = new Date();
-    const stamp = `${now.toISOString().slice(0, 10)} ${now
-      .toISOString()
-      .slice(11, 16)} UTC`;
-
-    const nextNum = 1049 + tickets.length;
-    const newTicket: SupportTicket = {
-      id: `tkt-${Date.now()}`,
-      reference: `SUP-${nextNum}`,
-      subject: cleanSubject,
-      category,
-      client: cleanClient,
-      priority,
-      status: "open",
-      endpointOrResource: cleanResource || "General Workspace",
-      createdOn: stamp,
-      updatedAt: "Just now",
-      description: cleanDesc,
-      lastResponse:
-        "Ticket queued for Integration Engineering triage (SLA < 30 min).",
-    };
-
-    setTickets((prev) => [newTicket, ...prev]);
-    setStatusFilter("all");
-    setPage(1);
-    setIsCreateOpen(false);
-    resetForm();
+    return errors;
   };
 
-  if (isLoading) {
-    return <PortalLoading withShell={false} />;
-  }
+  const handleCreateTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    const errors = validateForm();
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      return;
+    }
+
+    setIsSubmitting(true);
+    setFieldErrors({});
+
+    try {
+      const res = await fetch("/api/support/tickets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          subject: subject.trim(),
+          client: client.trim(),
+          endpointOrResource:
+            endpointOrResource.trim() || "General Workspace",
+          category,
+          priority,
+          description: description.trim(),
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setFieldErrors({
+          submit: data?.error || "Failed to submit support ticket.",
+        });
+        return;
+      }
+
+      if (data?.ticket) {
+        const created = mapApiTicket(data.ticket as ApiSupportTicketRecord);
+        setTickets((prev) => [created, ...prev]);
+      } else {
+        await loadTickets({ silent: true });
+      }
+
+      setStatusFilter("all");
+      setPage(1);
+      setIsCreateOpen(false);
+      resetForm();
+    } catch (err) {
+      setFieldErrors({
+        submit:
+          err instanceof Error
+            ? err.message
+            : "Network error while submitting ticket.",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   return (
     <div className="space-y-8">
-      {/* Header + New Ticket Button */}
+      {/* Header + Refresh & New Ticket Buttons */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight text-[#0B4F9C] dark:text-foreground">
@@ -396,18 +526,52 @@ export default function SupportPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            resetForm();
-            setIsCreateOpen(true);
-          }}
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 self-start rounded-lg bg-[#0A84D6] px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#0B4F9C] sm:self-auto"
-        >
-          <Plus className="size-4" />
-          New Ticket
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            disabled={isLoading || isRefreshing}
+            onClick={() => void loadTickets({ silent: true })}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#CFEAFB] bg-white px-3 text-xs font-medium text-[#0B4F9C] transition-colors hover:bg-[#E8F5FE] disabled:cursor-not-allowed disabled:opacity-60 dark:border-border dark:bg-card dark:text-foreground dark:hover:bg-muted"
+          >
+            <RefreshCw
+              className={`size-3.5 ${isRefreshing ? "animate-spin text-[#0A84D6]" : ""}`}
+            />
+            {isRefreshing ? "Syncing..." : "Refresh"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              resetForm();
+              setIsCreateOpen(true);
+            }}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#0A84D6] px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#0B4F9C]"
+          >
+            <Plus className="size-4" />
+            New Ticket
+          </button>
+        </div>
       </div>
+
+      {/* Fetch error banner */}
+      {fetchError && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-xl border border-red-300 bg-red-50/80 p-4 text-xs text-red-800 sm:flex-row sm:items-center sm:justify-between dark:border-red-500/40 dark:bg-red-950/20 dark:text-red-300"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="size-4 shrink-0 text-red-600 dark:text-red-400" />
+            <span>{fetchError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadTickets()}
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-red-300 bg-white px-2.5 font-semibold text-red-700 hover:bg-red-50 dark:border-red-500/40 dark:bg-card dark:text-red-200"
+          >
+            Try again
+          </button>
+        </div>
+      )}
 
       {/* Stats */}
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -462,7 +626,7 @@ export default function SupportPage() {
             </div>
 
             <div className="flex rounded-lg border border-[#CFEAFB] bg-[#F2F9FE] p-0.5 text-xs dark:border-border dark:bg-muted">
-              {(["all", "open", "in-progress", "resolved"] as const).map(
+              {(["all", "open", "in_progress", "resolved"] as const).map(
                 (tab) => (
                   <button
                     key={tab}
@@ -477,7 +641,7 @@ export default function SupportPage() {
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    {tab === "in-progress" ? "In Progress" : tab}
+                    {tab === "in_progress" ? "In Progress" : tab}
                   </button>
                 ),
               )}
@@ -515,13 +679,38 @@ export default function SupportPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E8F5FE] dark:divide-border">
-              {paginatedTickets.length === 0 ? (
+              {isLoading ? (
+                Array.from({ length: 4 }).map((_, idx) => (
+                  <tr key={`tkt-skel-${idx}`}>
+                    <td className="py-3.5 pl-5 pr-3">
+                      <div className="h-4 w-52 animate-pulse rounded bg-[#E8F5FE] dark:bg-muted" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-4 w-28 animate-pulse rounded bg-[#F2F9FE] dark:bg-muted/70" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-4 w-28 animate-pulse rounded bg-[#F2F9FE] dark:bg-muted/70" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-5 w-16 animate-pulse rounded bg-[#E8F5FE] dark:bg-muted" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-5 w-20 animate-pulse rounded-full bg-[#E8F5FE] dark:bg-muted" />
+                    </td>
+                    <td className="py-3.5 pl-3 pr-5 text-right">
+                      <div className="ml-auto h-4 w-16 animate-pulse rounded bg-[#F2F9FE] dark:bg-muted/70" />
+                    </td>
+                  </tr>
+                ))
+              ) : paginatedTickets.length === 0 ? (
                 <tr>
                   <td
                     colSpan={6}
                     className="px-5 py-10 text-center text-xs text-muted-foreground"
                   >
-                    No support tickets match your current filter.
+                    {tickets.length === 0
+                      ? 'No support tickets in database yet. Click "New Ticket" to create one.'
+                      : "No support tickets match your current filter."}
                   </td>
                 </tr>
               ) : (
@@ -653,9 +842,13 @@ export default function SupportPage() {
             <>
               <button
                 type="button"
-                onClick={() => toggleTicketResolved(selectedTicket.id)}
-                className="mr-auto h-9 rounded-lg border border-[#CFEAFB] bg-white px-3.5 text-xs font-semibold text-[#0B4F9C] transition-colors hover:bg-[#F2F9FE] dark:border-border dark:bg-card dark:text-foreground"
+                disabled={updatingTicketId === selectedTicket.id}
+                onClick={() => void toggleTicketResolved(selectedTicket)}
+                className="mr-auto inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CFEAFB] bg-white px-3.5 text-xs font-semibold text-[#0B4F9C] transition-colors hover:bg-[#F2F9FE] disabled:opacity-60 dark:border-border dark:bg-card dark:text-foreground"
               >
+                {updatingTicketId === selectedTicket.id && (
+                  <Loader2 className="size-3.5 animate-spin" />
+                )}
                 {selectedTicket.status === "resolved"
                   ? "Reopen Ticket"
                   : "Mark as Resolved"}
@@ -727,65 +920,99 @@ export default function SupportPage() {
       {/* New Ticket Modal */}
       <Modal
         open={isCreateOpen}
-        onClose={() => setIsCreateOpen(false)}
+        onClose={() => {
+          if (isSubmitting) return;
+          setIsCreateOpen(false);
+          setFieldErrors({});
+        }}
         title="Open Support Ticket"
         description="Submit an integration issue, incident escalation, or quota request to our engineering team."
         footer={
           <>
             <button
               type="button"
-              onClick={() => setIsCreateOpen(false)}
-              className="h-9 rounded-lg border border-[#CFEAFB] bg-background px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted dark:border-border"
+              disabled={isSubmitting}
+              onClick={() => {
+                setIsCreateOpen(false);
+                setFieldErrors({});
+              }}
+              className="h-9 rounded-lg border border-[#CFEAFB] bg-background px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 dark:border-border"
             >
               Cancel
             </button>
             <button
               type="submit"
               form="new-ticket-form"
-              className="h-9 rounded-lg bg-[#0A84D6] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0B4F9C]"
+              disabled={isSubmitting}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0A84D6] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0B4F9C] disabled:cursor-not-allowed disabled:opacity-70"
             >
-              Submit Ticket
+              {isSubmitting && <Loader2 className="size-3.5 animate-spin" />}
+              {isSubmitting ? "Submitting..." : "Submit Ticket"}
             </button>
           </>
         }
       >
         <form
           id="new-ticket-form"
-          onSubmit={handleCreateTicket}
+          onSubmit={(e) => void handleCreateTicket(e)}
+          noValidate
           className="space-y-4"
         >
-          {formError && (
+          {fieldErrors.submit && (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400"
+              className="flex items-center gap-2 rounded-lg border border-red-300 bg-red-50/80 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-500/40 dark:bg-red-950/20 dark:text-red-300"
             >
-              {formError}
+              <AlertCircle className="size-4 shrink-0" />
+              <span>{fieldErrors.submit}</span>
             </div>
           )}
 
           <div>
-            <label className="mb-1 block text-xs font-medium">Subject</label>
+            <label className="mb-1 block text-xs font-medium">
+              Subject <span className="text-red-500">*</span>
+            </label>
             <input
               type="text"
+              disabled={isSubmitting}
               value={subject}
-              onChange={(e) => setSubject(e.target.value)}
+              onChange={(e) => {
+                setSubject(e.target.value);
+                clearFieldError("subject");
+              }}
               placeholder="e.g. 502 errors on POST /v2/webhooks/deliver"
-              className={inputCls}
-              required
+              aria-invalid={Boolean(fieldErrors.subject)}
+              className={`${inputCls} ${fieldErrors.subject ? errorInputCls : ""}`}
             />
+            {fieldErrors.subject && (
+              <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                {fieldErrors.subject}
+              </p>
+            )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium">Client</label>
+              <label className="mb-1 block text-xs font-medium">
+                Client <span className="text-red-500">*</span>
+              </label>
               <input
                 type="text"
+                disabled={isSubmitting}
                 value={client}
-                onChange={(e) => setClient(e.target.value)}
+                onChange={(e) => {
+                  setClient(e.target.value);
+                  clearFieldError("client");
+                }}
                 placeholder="e.g. Northstar Commerce"
-                className={inputCls}
-                required
+                aria-invalid={Boolean(fieldErrors.client)}
+                className={`${inputCls} ${fieldErrors.client ? errorInputCls : ""}`}
               />
+              {fieldErrors.client && (
+                <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                  {fieldErrors.client}
+                </p>
+              )}
             </div>
 
             <div>
@@ -794,11 +1021,23 @@ export default function SupportPage() {
               </label>
               <input
                 type="text"
+                disabled={isSubmitting}
                 value={endpointOrResource}
-                onChange={(e) => setEndpointOrResource(e.target.value)}
+                onChange={(e) => {
+                  setEndpointOrResource(e.target.value);
+                  clearFieldError("endpointOrResource");
+                }}
                 placeholder="e.g. POST /v2/payments"
-                className={`${inputCls} font-mono`}
+                aria-invalid={Boolean(fieldErrors.endpointOrResource)}
+                className={`${inputCls} font-mono ${
+                  fieldErrors.endpointOrResource ? errorInputCls : ""
+                }`}
               />
+              {fieldErrors.endpointOrResource && (
+                <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                  {fieldErrors.endpointOrResource}
+                </p>
+              )}
             </div>
           </div>
 
@@ -807,27 +1046,23 @@ export default function SupportPage() {
               <label className="mb-1 block text-xs font-medium">Category</label>
               <Select
                 value={category}
+                disabled={isSubmitting}
                 onValueChange={(val) => {
-                  if (val !== null) setCategory(val as TicketCategory);
+                  if (val !== null) {
+                    setCategory(val as TicketCategory);
+                    clearFieldError("category");
+                  }
                 }}
               >
                 <SelectTrigger className={selectTriggerCls}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="API & Endpoints">
-                    API &amp; Endpoints
-                  </SelectItem>
-                  <SelectItem value="Webhooks">Webhooks</SelectItem>
-                  <SelectItem value="Credentials & Auth">
-                    Credentials &amp; Auth
-                  </SelectItem>
-                  <SelectItem value="Rate Limits & Quotas">
-                    Rate Limits &amp; Quotas
-                  </SelectItem>
-                  <SelectItem value="Cron & Workers">
-                    Cron &amp; Workers
-                  </SelectItem>
+                  {CATEGORY_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -836,8 +1071,12 @@ export default function SupportPage() {
               <label className="mb-1 block text-xs font-medium">Priority</label>
               <Select
                 value={priority}
+                disabled={isSubmitting}
                 onValueChange={(val) => {
-                  if (val !== null) setPriority(val as Priority);
+                  if (val !== null) {
+                    setPriority(val as Priority);
+                    clearFieldError("priority");
+                  }
                 }}
               >
                 <SelectTrigger className={selectTriggerCls}>
@@ -855,16 +1094,28 @@ export default function SupportPage() {
 
           <div>
             <label className="mb-1 block text-xs font-medium">
-              Description &amp; Request IDs
+              Description &amp; Request IDs{" "}
+              <span className="text-red-500">*</span>
             </label>
             <textarea
               rows={4}
+              disabled={isSubmitting}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                clearFieldError("description");
+              }}
               placeholder="Include error payloads, timestamps (UTC), or correlation IDs to speed up triage..."
-              className="w-full rounded-lg border border-[#CFEAFB] bg-background p-3 text-sm text-foreground outline-none transition-colors focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 dark:border-border"
-              required
+              aria-invalid={Boolean(fieldErrors.description)}
+              className={`w-full rounded-lg border border-[#CFEAFB] bg-background p-3 text-sm text-foreground outline-none transition-colors focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-border ${
+                fieldErrors.description ? errorInputCls : ""
+              }`}
             />
+            {fieldErrors.description && (
+              <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                {fieldErrors.description}
+              </p>
+            )}
           </div>
         </form>
       </Modal>

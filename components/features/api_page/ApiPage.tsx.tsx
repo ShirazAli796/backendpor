@@ -30,6 +30,7 @@ import {
 type Status = "operational" | "degraded" | "down";
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 type ActivityState = "active" | "idle";
+type IncidentTone = "ok" | "warn" | "down";
 
 type EndpointItem = {
   id: string;
@@ -49,58 +50,50 @@ type EndpointItem = {
   bars: number[];
 };
 
+type TelemetryPoint = {
+  label: string;
+  p50: number;
+  p95: number;
+  reqs: number;
+};
+
+type IncidentItem = {
+  id: string;
+  title: string;
+  time: string;
+  status: string;
+  tone: IncidentTone;
+};
+
+type OverviewKpis = {
+  uptimeValue: string;
+  uptimeHint: string;
+  avgLatencyValue: string;
+  avgLatencyHint: string;
+  requestsValue: string;
+  requestsHint: string;
+  errorRateValue: string;
+  errorRateHint: string;
+};
+
+type OverviewResponse = {
+  kpis?: Partial<OverviewKpis>;
+  chartSeries?: TelemetryPoint[];
+  incidents?: IncidentItem[];
+};
+
 const PAGE_SIZE = 5;
 
-const stats = [
-  {
-    label: "Uptime (30d)",
-    value: "99.97%",
-    hint: "Target 99.9%",
-    icon: Server,
-  },
-  { label: "Avg. Latency", value: "184 ms", hint: "p95: 412 ms", icon: Clock },
-  {
-    label: "Requests (24h)",
-    value: "2.41M",
-    hint: "+6.2% vs yesterday",
-    icon: Activity,
-  },
-  { label: "Error Rate", value: "0.12%", hint: "5xx + timeouts", icon: Gauge },
-];
-
-const chartSeries = [
-  { label: "00:00", p50: 110, p95: 260, reqs: 78 },
-  { label: "02:00", p50: 102, p95: 240, reqs: 62 },
-  { label: "04:00", p50: 98, p95: 225, reqs: 54 },
-  { label: "06:00", p50: 124, p95: 295, reqs: 84 },
-  { label: "08:00", p50: 168, p95: 380, reqs: 118 },
-  { label: "10:00", p50: 192, p95: 445, reqs: 136 },
-  { label: "12:00", p50: 215, p95: 510, reqs: 148 },
-  { label: "14:00", p50: 248, p95: 690, reqs: 142 },
-  { label: "16:00", p50: 210, p95: 560, reqs: 129 },
-  { label: "18:00", p50: 184, p95: 412, reqs: 112 },
-];
-
-const incidents = [
-  {
-    title: "Elevated latency on /v2/payments",
-    time: "Started 14 min ago",
-    status: "Investigating",
-    tone: "warn" as const,
-  },
-  {
-    title: "Legacy ERP sync unreachable",
-    time: "Started 1h 05m ago",
-    status: "Identified",
-    tone: "down" as const,
-  },
-  {
-    title: "Webhook retry backlog cleared",
-    time: "Resolved 32 min ago",
-    status: "Resolved",
-    tone: "ok" as const,
-  },
-];
+const DEFAULT_KPIS: OverviewKpis = {
+  uptimeValue: "—",
+  uptimeHint: "Target 99.9%",
+  avgLatencyValue: "—",
+  avgLatencyHint: "p95: —",
+  requestsValue: "—",
+  requestsHint: "Last 24h window",
+  errorRateValue: "—",
+  errorRateHint: "5xx + timeouts",
+};
 
 const statusStyle: Record<Status, { label: string; cls: string; dot: string }> =
   {
@@ -147,7 +140,38 @@ function isValidOptionalUrl(raw: string): boolean {
   }
 }
 
-function TelemetryChart({ metric }: { metric: "latency" | "requests" }) {
+function TelemetryChart({
+  metric,
+  series,
+  isLoading,
+}: {
+  metric: "latency" | "requests";
+  series: TelemetryPoint[];
+  isLoading: boolean;
+}) {
+  if (isLoading) {
+    return (
+      <div className="flex h-52 w-full items-center justify-center rounded-lg bg-[#F2F9FE]/60 text-xs text-muted-foreground dark:bg-muted/30">
+        <span className="inline-flex items-center gap-2">
+          <Loader2 className="size-4 animate-spin text-[#0A84D6]" />
+          Loading telemetry buckets...
+        </span>
+      </div>
+    );
+  }
+
+  if (!series.length) {
+    return (
+      <div className="flex h-52 w-full items-center justify-center rounded-lg border border-dashed border-[#CFEAFB] bg-[#F2F9FE]/40 px-4 text-center text-xs text-muted-foreground dark:border-border dark:bg-muted/20">
+        No telemetry buckets recorded yet. Ingest metrics via{" "}
+        <code className="mx-1 rounded bg-[#E8F5FE] px-1.5 py-0.5 font-mono text-[11px] text-[#0B4F9C] dark:bg-muted dark:text-foreground">
+          POST /api/telemetry/ingest
+        </code>{" "}
+        to populate the chart.
+      </div>
+    );
+  }
+
   const width = 640;
   const height = 210;
   const padL = 42;
@@ -157,19 +181,26 @@ function TelemetryChart({ metric }: { metric: "latency" | "requests" }) {
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
-  const maxVal = metric === "latency" ? 800 : 160;
+  const peakPrimary = Math.max(
+    ...series.map((d) => (metric === "latency" ? d.p95 : d.reqs)),
+    10,
+  );
+  const maxVal =
+    metric === "latency"
+      ? Math.max(200, Math.ceil((peakPrimary * 1.15) / 100) * 100)
+      : Math.max(20, Math.ceil((peakPrimary * 1.15) / 20) * 20);
 
   const toPoint = (idx: number, val: number) => {
-    const x = padL + (idx / Math.max(1, chartSeries.length - 1)) * plotW;
+    const x = padL + (idx / Math.max(1, series.length - 1)) * plotW;
     const clamped = Math.min(maxVal, Math.max(0, val));
     const y = padT + plotH - (clamped / maxVal) * plotH;
     return [x, y] as const;
   };
 
-  const primaryCoords = chartSeries.map((d, i) =>
+  const primaryCoords = series.map((d, i) =>
     toPoint(i, metric === "latency" ? d.p95 : d.reqs),
   );
-  const secondaryCoords = chartSeries.map((d, i) =>
+  const secondaryCoords = series.map((d, i) =>
     toPoint(i, metric === "latency" ? d.p50 : Math.round(d.reqs * 0.72)),
   );
 
@@ -191,6 +222,8 @@ function TelemetryChart({ metric }: { metric: "latency" | "requests" }) {
     val: Math.round(t * maxVal),
     y: padT + plotH - t * plotH,
   }));
+
+  const labelStep = Math.max(1, Math.ceil(series.length / 5));
 
   return (
     <div className="w-full overflow-x-auto">
@@ -248,10 +281,10 @@ function TelemetryChart({ metric }: { metric: "latency" | "requests" }) {
           strokeWidth="2.25"
         />
 
-        {chartSeries.map((d, i) => {
+        {series.map((d, i) => {
           const [x, y] = primaryCoords[i];
           return (
-            <g key={d.label}>
+            <g key={`${d.label}-${i}`}>
               <circle
                 cx={x}
                 cy={y}
@@ -259,7 +292,7 @@ function TelemetryChart({ metric }: { metric: "latency" | "requests" }) {
                 className="fill-white stroke-[#0B4F9C] dark:fill-card"
                 strokeWidth="1.8"
               />
-              {i % 2 === 0 && (
+              {i % labelStep === 0 && (
                 <text
                   x={x}
                   y={height - 8}
@@ -284,6 +317,13 @@ export default function ApiMonitoringPage() {
   const [isLoading, setIsLoading] = React.useState(true);
   const [fetchError, setFetchError] = React.useState<string | null>(null);
   const [refreshTick, setRefreshTick] = React.useState(0);
+
+  // Dynamic telemetry overview state from GET /api/monitoring/overview
+  const [kpis, setKpis] = React.useState<OverviewKpis>(DEFAULT_KPIS);
+  const [chartSeries, setChartSeries] = React.useState<TelemetryPoint[]>([]);
+  const [incidents, setIncidents] = React.useState<IncidentItem[]>([]);
+  const [isOverviewLoading, setIsOverviewLoading] = React.useState(true);
+  const [overviewError, setOverviewError] = React.useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = React.useState("");
   const [debouncedQuery, setDebouncedQuery] = React.useState("");
@@ -320,6 +360,65 @@ export default function ApiMonitoringPage() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
+  // Fetch KPIs, chart series, and incidents from GET /api/monitoring/overview
+  React.useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadOverview() {
+      setIsOverviewLoading(true);
+      setOverviewError(null);
+
+      try {
+        const res = await fetch("/api/monitoring/overview", {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        const data: OverviewResponse & { error?: string } = await res.json();
+
+        if (!res.ok) {
+          throw new Error(
+            data.error || "Failed to load telemetry overview.",
+          );
+        }
+
+        setKpis({
+          uptimeValue: data.kpis?.uptimeValue ?? DEFAULT_KPIS.uptimeValue,
+          uptimeHint: data.kpis?.uptimeHint ?? DEFAULT_KPIS.uptimeHint,
+          avgLatencyValue:
+            data.kpis?.avgLatencyValue ?? DEFAULT_KPIS.avgLatencyValue,
+          avgLatencyHint:
+            data.kpis?.avgLatencyHint ?? DEFAULT_KPIS.avgLatencyHint,
+          requestsValue:
+            data.kpis?.requestsValue ?? DEFAULT_KPIS.requestsValue,
+          requestsHint: data.kpis?.requestsHint ?? DEFAULT_KPIS.requestsHint,
+          errorRateValue:
+            data.kpis?.errorRateValue ?? DEFAULT_KPIS.errorRateValue,
+          errorRateHint:
+            data.kpis?.errorRateHint ?? DEFAULT_KPIS.errorRateHint,
+        });
+        setChartSeries(
+          Array.isArray(data.chartSeries) ? data.chartSeries : [],
+        );
+        setIncidents(Array.isArray(data.incidents) ? data.incidents : []);
+      } catch (err) {
+        if ((err as Error).name === "AbortError") return;
+        setOverviewError(
+          err instanceof Error
+            ? err.message
+            : "Failed to load telemetry overview.",
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsOverviewLoading(false);
+        }
+      }
+    }
+
+    loadOverview();
+    return () => controller.abort();
+  }, [refreshTick]);
+
+  // Fetch paginated endpoints from GET /api/endpoints
   React.useEffect(() => {
     const controller = new AbortController();
 
@@ -376,6 +475,36 @@ export default function ApiMonitoringPage() {
     loadEndpoints();
     return () => controller.abort();
   }, [page, debouncedQuery, refreshTick]);
+
+  const stats = React.useMemo(
+    () => [
+      {
+        label: "Uptime (30d)",
+        value: kpis.uptimeValue,
+        hint: kpis.uptimeHint,
+        icon: Server,
+      },
+      {
+        label: "Avg. Latency",
+        value: kpis.avgLatencyValue,
+        hint: kpis.avgLatencyHint,
+        icon: Clock,
+      },
+      {
+        label: "Requests (24h)",
+        value: kpis.requestsValue,
+        hint: kpis.requestsHint,
+        icon: Activity,
+      },
+      {
+        label: "Error Rate",
+        value: kpis.errorRateValue,
+        hint: kpis.errorRateHint,
+        icon: Gauge,
+      },
+    ],
+    [kpis],
+  );
 
   const safePage = Math.min(page, totalPages);
   const selectedDetail =
@@ -528,7 +657,9 @@ export default function ApiMonitoringPage() {
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#1EA7E8] opacity-70" />
               <span className="relative inline-flex size-2 rounded-full bg-[#1EA7E8]" />
             </span>
-            {isLoading ? "Syncing..." : "Live · click to refresh"}
+            {isLoading || isOverviewLoading
+              ? "Syncing..."
+              : "Live · click to refresh"}
           </button>
 
           <button
@@ -555,9 +686,13 @@ export default function ApiMonitoringPage() {
             <div className="flex size-10 items-center justify-center rounded-lg bg-linear-to-br from-[#0B4F9C] to-[#1EA7E8] text-white shadow-sm">
               <s.icon className="size-5" />
             </div>
-            <p className="mt-4 text-3xl font-semibold tracking-tight text-[#0B4F9C] dark:text-foreground">
-              {s.value}
-            </p>
+            {isOverviewLoading ? (
+              <div className="mt-4 h-9 w-24 animate-pulse rounded bg-[#E8F5FE] dark:bg-muted" />
+            ) : (
+              <p className="mt-4 text-3xl font-semibold tracking-tight text-[#0B4F9C] dark:text-foreground">
+                {s.value}
+              </p>
+            )}
             <p className="text-sm font-medium text-foreground/80">{s.label}</p>
             <p className="mt-1 text-xs text-muted-foreground">{s.hint}</p>
           </div>
@@ -608,7 +743,11 @@ export default function ApiMonitoringPage() {
           </header>
 
           <div className="px-4 py-3">
-            <TelemetryChart metric={chartMetric} />
+            <TelemetryChart
+              metric={chartMetric}
+              series={chartSeries}
+              isLoading={isOverviewLoading}
+            />
           </div>
         </section>
 
@@ -619,34 +758,53 @@ export default function ApiMonitoringPage() {
               Latest events affecting your APIs
             </p>
           </header>
-          <ul className="divide-y divide-[#E8F5FE] dark:divide-border">
-            {incidents.map((i) => (
-              <li key={i.title} className="flex items-start gap-3 px-5 py-4">
-                <span
-                  className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg ${
-                    i.tone === "ok"
-                      ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400"
-                      : i.tone === "warn"
-                        ? "bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400"
-                        : "bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400"
-                  }`}
-                >
-                  {i.tone === "ok" ? (
-                    <CheckCircle2 className="size-4" />
-                  ) : (
-                    <AlertTriangle className="size-4" />
-                  )}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{i.title}</p>
-                  <p className="text-xs text-muted-foreground">{i.time}</p>
-                </div>
-                <span className="shrink-0 rounded-full bg-[#E8F5FE] px-2 py-0.5 text-[11px] font-medium text-[#0A6AC0] dark:bg-sky-500/15 dark:text-sky-300">
-                  {i.status}
-                </span>
-              </li>
-            ))}
-          </ul>
+          {isOverviewLoading ? (
+            <div className="space-y-3 p-5">
+              {Array.from({ length: 3 }).map((_, idx) => (
+                <div
+                  key={`inc-skel-${idx}`}
+                  className="h-12 animate-pulse rounded-lg bg-[#F2F9FE] dark:bg-muted/60"
+                />
+              ))}
+            </div>
+          ) : overviewError ? (
+            <div className="px-5 py-8 text-center text-xs text-red-600 dark:text-red-400">
+              {overviewError}
+            </div>
+          ) : incidents.length === 0 ? (
+            <div className="px-5 py-10 text-center text-xs text-muted-foreground">
+              No recent incidents recorded.
+            </div>
+          ) : (
+            <ul className="divide-y divide-[#E8F5FE] dark:divide-border">
+              {incidents.map((i) => (
+                <li key={i.id} className="flex items-start gap-3 px-5 py-4">
+                  <span
+                    className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg ${
+                      i.tone === "ok"
+                        ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400"
+                        : i.tone === "warn"
+                          ? "bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400"
+                          : "bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400"
+                    }`}
+                  >
+                    {i.tone === "ok" ? (
+                      <CheckCircle2 className="size-4" />
+                    ) : (
+                      <AlertTriangle className="size-4" />
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">{i.title}</p>
+                    <p className="text-xs text-muted-foreground">{i.time}</p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-[#E8F5FE] px-2 py-0.5 text-[11px] font-medium text-[#0A6AC0] dark:bg-sky-500/15 dark:text-sky-300">
+                    {i.status}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       </div>
 

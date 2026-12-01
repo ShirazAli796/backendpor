@@ -1,7 +1,8 @@
-"use client"
+"use client";
 
-import * as React from "react"
+import * as React from "react";
 import {
+  AlertCircle,
   Building2,
   Check,
   ChevronLeft,
@@ -10,31 +11,31 @@ import {
   Download,
   Eye,
   EyeOff,
+  Loader2,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
   Send,
   Webhook,
-} from "lucide-react"
+} from "lucide-react";
 
-import { Modal } from "@/components/custom/modal"
-import { PortalLoading } from "@/components/custom/portal-loading"
+import { Modal } from "@/components/custom/modal";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select"
+} from "@/components/ui/select";
 
 /*
   Palette: deep #0B4F9C · bright #0A84D6 · sky #1EA7E8 · light #5BB5F5
            tint #CFEAFB · pale #E8F5FE · canvas #F2F9FE
 */
 
-type WebhookStatus = "active" | "failing" | "paused"
-type Environment = "Production" | "Staging"
+type WebhookStatus = "active" | "failing" | "paused";
+type Environment = "Production" | "Staging" | "Development";
 
 const AVAILABLE_EVENTS = [
   "payment.settled",
@@ -42,211 +43,52 @@ const AVAILABLE_EVENTS = [
   "order.dispatched",
   "invoice.paid",
   "inventory.low",
-] as const
+] as const;
 
-type WebhookEvent = (typeof AVAILABLE_EVENTS)[number]
+type WebhookEvent = (typeof AVAILABLE_EVENTS)[number];
+
+type ApiWebhookEndpointRecord = {
+  id: string;
+  name: string;
+  url: string;
+  client: string;
+  environment: Environment;
+  events: string[];
+  secret: string;
+  status: string;
+  successRate: number;
+  lastDelivery: string | null;
+  lastCode: number | null;
+  createdOn: string;
+  samplePayload: unknown;
+};
 
 type ClientWebhook = {
-  id: string
-  name: string
-  url: string
-  client: string
-  environment: Environment
-  events: WebhookEvent[]
-  secret: string
-  status: WebhookStatus
-  successRate: string
-  lastDelivery: string
-  lastCode: number | null
-  createdOn: string
-  samplePayload: string
-}
+  id: string;
+  name: string;
+  url: string;
+  client: string;
+  environment: Environment;
+  events: string[];
+  secret: string;
+  status: WebhookStatus;
+  successRate: string;
+  lastDelivery: string;
+  lastCode: number | null;
+  createdOn: string;
+  samplePayload: string;
+};
 
-const PAGE_SIZE = 5
+type WebhookFormErrors = {
+  name?: string;
+  client?: string;
+  url?: string;
+  environment?: string;
+  events?: string;
+  submit?: string;
+};
 
-const stats = [
-  {
-    label: "Client Endpoints",
-    value: "8",
-    hint: "6 active · 1 failing · 1 paused",
-    icon: Webhook,
-  },
-  {
-    label: "Events Dispatched (24h)",
-    value: "94.6k",
-    hint: "+4.8% vs yesterday",
-    icon: Send,
-  },
-  {
-    label: "Delivery Success",
-    value: "99.4%",
-    hint: "HTTP 2xx responses",
-    icon: Check,
-  },
-  {
-    label: "Avg. Dispatch Time",
-    value: "162 ms",
-    hint: "HMAC-SHA256 signed",
-    icon: RefreshCw,
-  },
-]
-
-const initialWebhooks: ClientWebhook[] = [
-  {
-    id: "wh-1",
-    name: "Northstar Payment & Order Hook",
-    url: "https://hooks.northstar.example/v2/events",
-    client: "Northstar Commerce",
-    environment: "Production",
-    events: ["payment.settled", "payment.failed", "order.dispatched"],
-    secret: "whsec_live_9f83c1a04e2b77d190a4",
-    status: "active",
-    successRate: "99.92%",
-    lastDelivery: "1m ago",
-    lastCode: 200,
-    createdOn: "2026-08-12 09:15 UTC",
-    samplePayload: JSON.stringify(
-      {
-        id: "evt_01J9PAYMENT882",
-        type: "payment.settled",
-        client: "Northstar Commerce",
-        created_at: "2026-11-27T19:58:00Z",
-        data: { payment_id: "pay_77419", amount_cents: 12900, currency: "USD" },
-      },
-      null,
-      2
-    ),
-  },
-  {
-    id: "wh-2",
-    name: "Vanguard Shipment Tracker",
-    url: "https://api.vanguard-logistics.example/webhooks/fulfillment",
-    client: "Vanguard Logistics",
-    environment: "Production",
-    events: ["order.dispatched", "inventory.low"],
-    secret: "whsec_live_44b10e92c8d36f1a55e9",
-    status: "active",
-    successRate: "99.85%",
-    lastDelivery: "4m ago",
-    lastCode: 200,
-    createdOn: "2026-07-29 13:40 UTC",
-    samplePayload: JSON.stringify(
-      {
-        id: "evt_01J9ORDER509",
-        type: "order.dispatched",
-        client: "Vanguard Logistics",
-        created_at: "2026-11-27T19:55:00Z",
-        data: {
-          order_id: "ord_90312",
-          carrier: "DHL Express",
-          tracking: "JD014600008912",
-        },
-      },
-      null,
-      2
-    ),
-  },
-  {
-    id: "wh-3",
-    name: "Meridian ERP Billing Receiver",
-    url: "https://erp-bridge.meridian.example/ingest/invoices",
-    client: "Meridian Manufacturing",
-    environment: "Production",
-    events: ["invoice.paid", "payment.settled"],
-    secret: "whsec_live_71e52a19b0c48d3e62f1",
-    status: "failing",
-    successRate: "94.10%",
-    lastDelivery: "9m ago",
-    lastCode: 502,
-    createdOn: "2026-06-05 10:20 UTC",
-    samplePayload: JSON.stringify(
-      {
-        id: "evt_01J9INV331",
-        type: "invoice.paid",
-        client: "Meridian Manufacturing",
-        created_at: "2026-11-27T19:50:00Z",
-        data: { invoice_id: "inv_4418", amount_cents: 485000, currency: "USD" },
-      },
-      null,
-      2
-    ),
-  },
-  {
-    id: "wh-4",
-    name: "Atlas Stock Alert Listener",
-    url: "https://ops.atlasretail.example/api/webhooks/stock",
-    client: "Atlas Retail Group",
-    environment: "Production",
-    events: ["inventory.low"],
-    secret: "whsec_live_28d94f63a1b75c0e84d2",
-    status: "active",
-    successRate: "100.00%",
-    lastDelivery: "24m ago",
-    lastCode: 200,
-    createdOn: "2026-09-14 16:00 UTC",
-    samplePayload: JSON.stringify(
-      {
-        id: "evt_01J9STK118",
-        type: "inventory.low",
-        client: "Atlas Retail Group",
-        created_at: "2026-11-27T19:35:00Z",
-        data: { sku: "SKU-8821-BLK", remaining: 14, reorder_threshold: 25 },
-      },
-      null,
-      2
-    ),
-  },
-  {
-    id: "wh-5",
-    name: "Harbor FinTech Ledger Hook",
-    url: "https://hooks.harborfintech.example/settlements",
-    client: "Harbor FinTech",
-    environment: "Production",
-    events: ["payment.settled", "payment.failed", "invoice.paid"],
-    secret: "whsec_live_60c73e81f2a94b5d13e8",
-    status: "active",
-    successRate: "99.97%",
-    lastDelivery: "2m ago",
-    lastCode: 200,
-    createdOn: "2026-10-03 11:10 UTC",
-    samplePayload: JSON.stringify(
-      {
-        id: "evt_01J9LED610",
-        type: "payment.settled",
-        client: "Harbor FinTech",
-        created_at: "2026-11-27T19:57:00Z",
-        data: { settlement_id: "stl_2091", net_cents: 89250, currency: "USD" },
-      },
-      null,
-      2
-    ),
-  },
-  {
-    id: "wh-6",
-    name: "Northstar Staging Sandbox Hook",
-    url: "https://staging-hooks.northstar.example/events",
-    client: "Northstar Commerce",
-    environment: "Staging",
-    events: ["payment.settled", "order.dispatched"],
-    secret: "whsec_test_15a82c47e9b36d10f4a2",
-    status: "paused",
-    successRate: "98.50%",
-    lastDelivery: "2h ago",
-    lastCode: 200,
-    createdOn: "2026-10-21 08:50 UTC",
-    samplePayload: JSON.stringify(
-      {
-        id: "evt_01J9TEST004",
-        type: "order.dispatched",
-        client: "Northstar Commerce",
-        created_at: "2026-11-27T17:50:00Z",
-        data: { order_id: "ord_test_102", sandbox: true },
-      },
-      null,
-      2
-    ),
-  },
-]
+const PAGE_SIZE = 5;
 
 const statusStyle: Record<
   WebhookStatus,
@@ -267,31 +109,92 @@ const statusStyle: Record<
     cls: "bg-slate-100 text-slate-600 dark:bg-muted dark:text-muted-foreground",
     dot: "bg-slate-400",
   },
-}
+};
 
 const card =
-  "rounded-xl border border-[#CFEAFB] bg-card shadow-sm shadow-[#0A84D6]/5 dark:border-border"
+  "rounded-xl border border-[#CFEAFB] bg-card shadow-sm shadow-[#0A84D6]/5 dark:border-border";
 
 const inputCls =
-  "h-9 w-full rounded-lg border border-[#CFEAFB] bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 dark:border-border"
+  "h-9 w-full rounded-lg border border-[#CFEAFB] bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-border";
+
+const errorInputCls =
+  "border-red-400 focus:border-red-500 focus:ring-red-500/20 dark:border-red-500/60";
 
 const selectTriggerCls =
-  "h-9 w-full rounded-lg border border-[#CFEAFB] bg-background px-3 text-sm text-foreground focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 dark:border-border"
+  "h-9 w-full rounded-lg border border-[#CFEAFB] bg-background px-3 text-sm text-foreground focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-border";
 
-function createSigningSecret(env: Environment) {
-  const prefix = env === "Production" ? "whsec_live_" : "whsec_test_"
-  const chars = "abcdefghijklmnopqrstuvwxyz0123456789"
-  let body = ""
-  for (let i = 0; i < 24; i++) {
-    body += chars[Math.floor(Math.random() * chars.length)]
+function normalizeStatus(raw: string): WebhookStatus {
+  const lower = raw.toLowerCase();
+  if (lower === "failing" || lower === "error") return "failing";
+  if (lower === "paused" || lower === "inactive") return "paused";
+  return "active";
+}
+
+function formatPayloadJson(payload: unknown): string {
+  if (typeof payload === "string") {
+    try {
+      return JSON.stringify(JSON.parse(payload), null, 2);
+    } catch {
+      return payload;
+    }
   }
-  return `${prefix}${body}`
+  if (payload && typeof payload === "object") {
+    return JSON.stringify(payload, null, 2);
+  }
+  return JSON.stringify({ event: "test.dispatch", ok: true }, null, 2);
+}
+
+function mapApiEndpoint(rec: ApiWebhookEndpointRecord): ClientWebhook {
+  const rateNum = Number(rec.successRate);
+  return {
+    id: rec.id,
+    name: rec.name,
+    url: rec.url,
+    client: rec.client,
+    environment: rec.environment,
+    events: Array.isArray(rec.events) ? rec.events : [],
+    secret: rec.secret,
+    status: normalizeStatus(rec.status),
+    successRate: Number.isFinite(rateNum) ? `${rateNum.toFixed(2)}%` : "100.00%",
+    lastDelivery: rec.lastDelivery || "Never",
+    lastCode: rec.lastCode ?? null,
+    createdOn: rec.createdOn
+      ? `${new Date(rec.createdOn).toISOString().slice(0, 10)} ${new Date(rec.createdOn).toISOString().slice(11, 16)} UTC`
+      : "—",
+    samplePayload: formatPayloadJson(rec.samplePayload),
+  };
+}
+
+function validateEndpointUrl(
+  rawUrl: string,
+  environment: Environment,
+): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return "Enter a valid URL (e.g. https://client.example/webhooks).";
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return "Endpoint URL must start with https:// or http://.";
+  }
+
+  if (environment === "Production" && parsed.protocol !== "https:") {
+    return "Production webhooks require an https:// URL.";
+  }
+
+  if (!parsed.hostname || !parsed.hostname.includes(".")) {
+    return "Endpoint URL must include a valid host domain.";
+  }
+
+  return null;
 }
 
 function downloadPostmanCollection(
   items: ClientWebhook[],
   collectionName: string,
-  fileName: string
+  fileName: string,
 ) {
   const collection = {
     info: {
@@ -307,10 +210,13 @@ function downloadPostmanCollection(
         method: "POST",
         header: [
           { key: "Content-Type", value: "application/json" },
-          { key: "X-Webhook-Event", value: hook.events[0] ?? "payment.settled" },
+          {
+            key: "X-Webhook-Event",
+            value: hook.events[0] ?? "payment.settled",
+          },
           {
             key: "X-Webhook-Signature",
-            value: `t=1732737480,v1=hmac_sha256_placeholder`,
+            value: "t=1732737480,v1=hmac_sha256_placeholder",
             description: `Sign raw body with ${hook.secret.slice(0, 12)}...`,
           },
         ],
@@ -323,194 +229,355 @@ function downloadPostmanCollection(
         description: `Environment: ${hook.environment} | Subscribed events: ${hook.events.join(", ")}`,
       },
     })),
-  }
+  };
 
   const blob = new Blob([JSON.stringify(collection, null, 2)], {
     type: "application/json",
-  })
-  const objectUrl = URL.createObjectURL(blob)
-  const link = document.createElement("a")
-  link.href = objectUrl
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(objectUrl)
+  });
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(objectUrl);
 }
 
 export default function WebhooksPage() {
-  const [isLoading, setIsLoading] = React.useState(true)
-  const [webhooks, setWebhooks] = React.useState<ClientWebhook[]>(initialWebhooks)
-  const [searchQuery, setSearchQuery] = React.useState("")
-  const [page, setPage] = React.useState(1)
+  const [webhooks, setWebhooks] = React.useState<ClientWebhook[]>([]);
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const [fetchError, setFetchError] = React.useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [activeAction, setActiveAction] = React.useState<
+    "rotate_secret" | "test_dispatch" | null
+  >(null);
+
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [page, setPage] = React.useState(1);
 
   // Inspect / Payload / Secret Modal
-  const [activeHookId, setActiveHookId] = React.useState<string | null>(null)
-  const [revealSecret, setRevealSecret] = React.useState(false)
-  const [copiedSecret, setCopiedSecret] = React.useState(false)
-  const [testSentBanner, setTestSentBanner] = React.useState<string | null>(null)
+  const [activeHookId, setActiveHookId] = React.useState<string | null>(null);
+  const [revealSecret, setRevealSecret] = React.useState(false);
+  const [copiedSecret, setCopiedSecret] = React.useState(false);
+  const [testSentBanner, setTestSentBanner] = React.useState<string | null>(null);
 
   // Add Webhook Modal
-  const [isAddOpen, setIsAddOpen] = React.useState(false)
-  const [name, setName] = React.useState("")
-  const [client, setClient] = React.useState("")
-  const [url, setUrl] = React.useState("")
-  const [environment, setEnvironment] = React.useState<Environment>("Production")
+  const [isAddOpen, setIsAddOpen] = React.useState(false);
+  const [name, setName] = React.useState("");
+  const [client, setClient] = React.useState("");
+  const [url, setUrl] = React.useState("");
+  const [environment, setEnvironment] =
+    React.useState<Environment>("Production");
   const [selectedEvents, setSelectedEvents] = React.useState<WebhookEvent[]>([
     "payment.settled",
-  ])
-  const [formError, setFormError] = React.useState<string | null>(null)
+  ]);
+  const [fieldErrors, setFieldErrors] = React.useState<WebhookFormErrors>({});
+
+  const loadWebhooks = React.useCallback(async (opts?: { silent?: boolean }) => {
+    const silent = opts?.silent ?? false;
+    if (silent) {
+      setIsRefreshing(true);
+    } else {
+      setIsLoading(true);
+    }
+    setFetchError(null);
+
+    try {
+      const res = await fetch("/api/webhook-endpoints", {
+        method: "GET",
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(
+          data?.error || "Failed to load client webhook endpoints.",
+        );
+      }
+      const records: ApiWebhookEndpointRecord[] = Array.isArray(data?.endpoints)
+        ? data.endpoints
+        : [];
+      setWebhooks(records.map(mapApiEndpoint));
+    } catch (err) {
+      setFetchError(
+        err instanceof Error ? err.message : "Unable to load client webhooks.",
+      );
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, []);
 
   React.useEffect(() => {
-    const timer = setTimeout(() => setIsLoading(false), 300)
-    return () => clearTimeout(timer)
-  }, [])
+    void loadWebhooks();
+  }, [loadWebhooks]);
+
+  const stats = React.useMemo(() => {
+    const total = webhooks.length;
+    const activeCount = webhooks.filter((w) => w.status === "active").length;
+    const failingCount = webhooks.filter((w) => w.status === "failing").length;
+    const pausedCount = webhooks.filter((w) => w.status === "paused").length;
+    const avgRate =
+      total > 0
+        ? `${(
+            webhooks.reduce(
+              (acc, w) => acc + (parseFloat(w.successRate) || 0),
+              0,
+            ) / total
+          ).toFixed(2)}%`
+        : "100.00%";
+
+    return [
+      {
+        label: "Client Endpoints",
+        value: String(total),
+        hint: `${activeCount} active · ${failingCount} failing · ${pausedCount} paused`,
+        icon: Webhook,
+      },
+      {
+        label: "Active Endpoints",
+        value: String(activeCount),
+        hint: "Ready for event dispatch",
+        icon: Send,
+      },
+      {
+        label: "Avg. Success Rate",
+        value: avgRate,
+        hint: "Across configured endpoints",
+        icon: Check,
+      },
+      {
+        label: "Signing Standard",
+        value: "HMAC",
+        hint: "SHA-256 payload signatures",
+        icon: RefreshCw,
+      },
+    ];
+  }, [webhooks]);
 
   const filteredWebhooks = React.useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
-    if (!q) return webhooks
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return webhooks;
     return webhooks.filter(
       (w) =>
         w.name.toLowerCase().includes(q) ||
         w.url.toLowerCase().includes(q) ||
         w.client.toLowerCase().includes(q) ||
-        w.events.some((ev) => ev.toLowerCase().includes(q))
-    )
-  }, [webhooks, searchQuery])
+        w.events.some((ev) => ev.toLowerCase().includes(q)),
+    );
+  }, [webhooks, searchQuery]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredWebhooks.length / PAGE_SIZE))
-  const safePage = Math.min(page, totalPages)
+  const totalPages = Math.max(1, Math.ceil(filteredWebhooks.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
   const paginatedWebhooks = React.useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE
-    return filteredWebhooks.slice(start, start + PAGE_SIZE)
-  }, [filteredWebhooks, safePage])
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredWebhooks.slice(start, start + PAGE_SIZE);
+  }, [filteredWebhooks, safePage]);
 
-  const selectedHook = webhooks.find((w) => w.id === activeHookId) ?? null
+  const selectedHook = webhooks.find((w) => w.id === activeHookId) ?? null;
+
+  const clearError = (field: keyof WebhookFormErrors) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   const openHookModal = (id: string) => {
-    setActiveHookId(id)
-    setRevealSecret(false)
-    setCopiedSecret(false)
-    setTestSentBanner(null)
-  }
+    setActiveHookId(id);
+    setRevealSecret(false);
+    setCopiedSecret(false);
+    setTestSentBanner(null);
+  };
 
   const toggleEventSelection = (ev: WebhookEvent) => {
     setSelectedEvents((prev) =>
-      prev.includes(ev) ? prev.filter((item) => item !== ev) : [...prev, ev]
-    )
-  }
+      prev.includes(ev) ? prev.filter((item) => item !== ev) : [...prev, ev],
+    );
+    clearError("events");
+  };
 
   const resetAddForm = () => {
-    setName("")
-    setClient("")
-    setUrl("")
-    setEnvironment("Production")
-    setSelectedEvents(["payment.settled"])
-    setFormError(null)
-  }
+    setName("");
+    setClient("");
+    setUrl("");
+    setEnvironment("Production");
+    setSelectedEvents(["payment.settled"]);
+    setFieldErrors({});
+  };
 
-  const handleAddWebhook = (e: React.FormEvent) => {
-    e.preventDefault()
-    const cleanName = name.trim()
-    const cleanClient = client.trim()
-    const cleanUrl = url.trim()
+  const validateForm = (): WebhookFormErrors => {
+    const errors: WebhookFormErrors = {};
+    const cleanName = name.trim();
+    const cleanClient = client.trim();
+    const cleanUrl = url.trim();
 
-    if (!cleanName || !cleanClient) {
-      setFormError("Please enter both a webhook name and client.")
-      return
+    if (!cleanName) {
+      errors.name = "Webhook name is required.";
+    } else if (cleanName.length < 3) {
+      errors.name = "Webhook name must be at least 3 characters.";
+    } else if (cleanName.length > 100) {
+      errors.name = "Webhook name must be 100 characters or fewer.";
     }
-    if (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://")) {
-      setFormError("Webhook URL must start with https:// or http://.")
-      return
+
+    if (!cleanClient) {
+      errors.client = "Client name is required.";
+    } else if (cleanClient.length < 2) {
+      errors.client = "Client name must be at least 2 characters.";
+    } else if (cleanClient.length > 100) {
+      errors.client = "Client name must be 100 characters or fewer.";
     }
+
+    if (!cleanUrl) {
+      errors.url = "Endpoint URL is required.";
+    } else {
+      const urlErr = validateEndpointUrl(cleanUrl, environment);
+      if (urlErr) errors.url = urlErr;
+    }
+
     if (selectedEvents.length === 0) {
-      setFormError("Select at least one event to deliver to this client.")
-      return
+      errors.events = "Select at least one subscribed event.";
     }
 
-    const now = new Date()
-    const stamp = `${now.toISOString().slice(0, 10)} ${now
-      .toISOString()
-      .slice(11, 16)} UTC`
+    return errors;
+  };
 
-    const primaryEvent = selectedEvents[0]
-    const newHook: ClientWebhook = {
-      id: `wh-${Date.now()}`,
-      name: cleanName,
-      url: cleanUrl,
-      client: cleanClient,
-      environment,
-      events: selectedEvents,
-      secret: createSigningSecret(environment),
-      status: "active",
-      successRate: "100.00%",
-      lastDelivery: "Never",
-      lastCode: null,
-      createdOn: stamp,
-      samplePayload: JSON.stringify(
+  const handleAddWebhook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    const errors = validateForm();
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      return;
+    }
+
+    setIsSubmitting(true);
+    setFieldErrors({});
+
+    try {
+      const res = await fetch("/api/webhook-endpoints", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          client: client.trim(),
+          url: url.trim(),
+          environment,
+          events: selectedEvents,
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setFieldErrors({
+          submit: data?.error || "Failed to register client webhook.",
+        });
+        return;
+      }
+
+      if (data?.endpoint) {
+        const created = mapApiEndpoint(
+          data.endpoint as ApiWebhookEndpointRecord,
+        );
+        setWebhooks((prev) => [created, ...prev]);
+      } else {
+        await loadWebhooks({ silent: true });
+      }
+
+      setPage(1);
+      setIsAddOpen(false);
+      resetAddForm();
+    } catch (err) {
+      setFieldErrors({
+        submit:
+          err instanceof Error
+            ? err.message
+            : "Network error while creating webhook.",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleReplayOrTest = async (hook: ClientWebhook) => {
+    if (activeAction) return;
+    setActiveAction("test_dispatch");
+    try {
+      const res = await fetch(
+        `/api/webhook-endpoints/${encodeURIComponent(hook.id)}`,
         {
-          id: `evt_${Date.now()}`,
-          type: primaryEvent,
-          client: cleanClient,
-          environment: environment.toLowerCase(),
-          created_at: now.toISOString(),
-          data: { webhook_name: cleanName, status: "test_dispatch" },
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "test_dispatch" }),
         },
-        null,
-        2
-      ),
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.endpoint) {
+          const updated = mapApiEndpoint(
+            data.endpoint as ApiWebhookEndpointRecord,
+          );
+          setWebhooks((prev) =>
+            prev.map((w) => (w.id === hook.id ? updated : w)),
+          );
+        }
+      }
+      setTestSentBanner(
+        `Dispatched ${hook.events[0] ?? "event"} test -> HTTP 200 OK`,
+      );
+    } finally {
+      setActiveAction(null);
     }
+  };
 
-    setWebhooks((prev) => [newHook, ...prev])
-    setPage(1)
-    setIsAddOpen(false)
-    resetAddForm()
-  }
-
-  const handleReplayOrTest = (hook: ClientWebhook) => {
-    setWebhooks((prev) =>
-      prev.map((w) =>
-        w.id === hook.id
-          ? {
-              ...w,
-              status: "active",
-              lastCode: 200,
-              lastDelivery: "Just now",
-              successRate: "99.95%",
-            }
-          : w
-      )
-    )
-    setTestSentBanner(`Dispatched ${hook.events[0]} test event -> HTTP 200 OK`)
-  }
-
-  const handleRotateSecret = (hook: ClientWebhook) => {
-    const nextSecret = createSigningSecret(hook.environment)
-    setWebhooks((prev) =>
-      prev.map((w) => (w.id === hook.id ? { ...w, secret: nextSecret } : w))
-    )
-    setRevealSecret(true)
-    setCopiedSecret(false)
-    setTestSentBanner("Signing secret rotated. Update the client receiver.")
-  }
+  const handleRotateSecret = async (hook: ClientWebhook) => {
+    if (activeAction) return;
+    setActiveAction("rotate_secret");
+    try {
+      const res = await fetch(
+        `/api/webhook-endpoints/${encodeURIComponent(hook.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "rotate_secret" }),
+        },
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.endpoint) {
+          const updated = mapApiEndpoint(
+            data.endpoint as ApiWebhookEndpointRecord,
+          );
+          setWebhooks((prev) =>
+            prev.map((w) => (w.id === hook.id ? updated : w)),
+          );
+        }
+      }
+      setRevealSecret(true);
+      setCopiedSecret(false);
+      setTestSentBanner("Signing secret rotated. Update the client receiver.");
+    } finally {
+      setActiveAction(null);
+    }
+  };
 
   const handleCopySecret = async (secret: string) => {
     try {
-      await navigator.clipboard.writeText(secret)
-      setCopiedSecret(true)
-      setTimeout(() => setCopiedSecret(false), 2000)
+      await navigator.clipboard.writeText(secret);
+      setCopiedSecret(true);
+      setTimeout(() => setCopiedSecret(false), 2000);
     } catch {
-      setCopiedSecret(false)
+      setCopiedSecret(false);
     }
-  }
-
-  if (isLoading) {
-    return <PortalLoading withShell={false} />
-  }
+  };
 
   return (
     <div className="space-y-8">
-      {/* Header + Download Collection & Add Webhook Buttons */}
+      {/* Header + Refresh, Download Collection & Add Webhook Buttons */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight text-[#0B4F9C] dark:text-foreground">
@@ -525,11 +592,23 @@ export default function WebhooksPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
+            onClick={() => void loadWebhooks({ silent: true })}
+            disabled={isLoading || isRefreshing}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CFEAFB] bg-white px-3 text-xs font-medium text-[#0B4F9C] transition-colors hover:bg-[#E8F5FE] disabled:cursor-not-allowed disabled:opacity-60 dark:border-border dark:bg-card dark:text-foreground dark:hover:bg-muted"
+          >
+            <RefreshCw
+              className={`size-3.5 ${isRefreshing ? "animate-spin text-[#0A84D6]" : ""}`}
+            />
+            {isRefreshing ? "Syncing..." : "Refresh"}
+          </button>
+
+          <button
+            type="button"
             onClick={() =>
               downloadPostmanCollection(
                 filteredWebhooks,
                 "Client Webhooks Collection",
-                "client-webhooks-collection.json"
+                "client-webhooks-collection.json",
               )
             }
             disabled={filteredWebhooks.length === 0}
@@ -542,8 +621,8 @@ export default function WebhooksPage() {
           <button
             type="button"
             onClick={() => {
-              resetAddForm()
-              setIsAddOpen(true)
+              resetAddForm();
+              setIsAddOpen(true);
             }}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0A84D6] px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#0B4F9C]"
           >
@@ -552,6 +631,26 @@ export default function WebhooksPage() {
           </button>
         </div>
       </div>
+
+      {/* Fetch error banner */}
+      {fetchError && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-xl border border-red-300 bg-red-50/80 p-4 text-xs text-red-800 sm:flex-row sm:items-center sm:justify-between dark:border-red-500/40 dark:bg-red-950/20 dark:text-red-300"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="size-4 shrink-0 text-red-600 dark:text-red-400" />
+            <span>{fetchError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadWebhooks()}
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-red-300 bg-white px-2.5 font-semibold text-red-700 hover:bg-red-50 dark:border-red-500/40 dark:bg-card dark:text-red-200"
+          >
+            Try again
+          </button>
+        </div>
+      )}
 
       {/* Stats */}
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -591,8 +690,8 @@ export default function WebhooksPage() {
               type="search"
               value={searchQuery}
               onChange={(e) => {
-                setSearchQuery(e.target.value)
-                setPage(1)
+                setSearchQuery(e.target.value);
+                setPage(1);
               }}
               placeholder="Search client, URL, event..."
               aria-label="Search client webhooks"
@@ -618,18 +717,43 @@ export default function WebhooksPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E8F5FE] dark:divide-border">
-              {paginatedWebhooks.length === 0 ? (
+              {isLoading ? (
+                Array.from({ length: 4 }).map((_, idx) => (
+                  <tr key={`wh-skel-${idx}`}>
+                    <td className="py-3.5 pl-5 pr-3">
+                      <div className="h-4 w-48 animate-pulse rounded bg-[#E8F5FE] dark:bg-muted" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-4 w-28 animate-pulse rounded bg-[#F2F9FE] dark:bg-muted/70" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-5 w-36 animate-pulse rounded bg-[#E8F5FE] dark:bg-muted" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-5 w-16 animate-pulse rounded-full bg-[#E8F5FE] dark:bg-muted" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-4 w-24 animate-pulse rounded bg-[#F2F9FE] dark:bg-muted/70" />
+                    </td>
+                    <td className="py-3.5 pl-3 pr-5 text-right">
+                      <div className="ml-auto h-4 w-14 animate-pulse rounded bg-[#F2F9FE] dark:bg-muted/70" />
+                    </td>
+                  </tr>
+                ))
+              ) : paginatedWebhooks.length === 0 ? (
                 <tr>
                   <td
                     colSpan={6}
                     className="px-5 py-10 text-center text-xs text-muted-foreground"
                   >
-                    No webhooks match &ldquo;{searchQuery}&rdquo;.
+                    {webhooks.length === 0
+                      ? 'No client webhooks in database yet. Click "Add Webhook" to register one.'
+                      : `No webhooks match "${searchQuery}".`}
                   </td>
                 </tr>
               ) : (
                 paginatedWebhooks.map((hook) => {
-                  const st = statusStyle[hook.status]
+                  const st = statusStyle[hook.status];
                   return (
                     <tr
                       key={hook.id}
@@ -688,7 +812,7 @@ export default function WebhooksPage() {
                         {hook.successRate}
                       </td>
                     </tr>
-                  )
+                  );
                 })
               )}
             </tbody>
@@ -760,7 +884,7 @@ export default function WebhooksPage() {
                   downloadPostmanCollection(
                     [selectedHook],
                     `${selectedHook.client} — ${selectedHook.name}`,
-                    `${selectedHook.id}-collection.json`
+                    `${selectedHook.id}-collection.json`,
                   )
                 }
                 className="mr-auto inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CFEAFB] bg-white px-3 text-xs font-semibold text-[#0B4F9C] transition-colors hover:bg-[#F2F9FE] dark:border-border dark:bg-card dark:text-foreground"
@@ -770,18 +894,28 @@ export default function WebhooksPage() {
               </button>
               <button
                 type="button"
-                onClick={() => handleRotateSecret(selectedHook)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CFEAFB] bg-white px-3 text-xs font-semibold text-[#0B4F9C] transition-colors hover:bg-[#F2F9FE] dark:border-border dark:bg-card dark:text-foreground"
+                disabled={Boolean(activeAction)}
+                onClick={() => void handleRotateSecret(selectedHook)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CFEAFB] bg-white px-3 text-xs font-semibold text-[#0B4F9C] transition-colors hover:bg-[#F2F9FE] disabled:opacity-60 dark:border-border dark:bg-card dark:text-foreground"
               >
-                <RefreshCw className="size-3.5" />
+                {activeAction === "rotate_secret" ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="size-3.5" />
+                )}
                 Rotate Secret
               </button>
               <button
                 type="button"
-                onClick={() => handleReplayOrTest(selectedHook)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0A84D6] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#0B4F9C]"
+                disabled={Boolean(activeAction)}
+                onClick={() => void handleReplayOrTest(selectedHook)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0A84D6] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#0B4F9C] disabled:opacity-60"
               >
-                <RotateCcw className="size-3.5" />
+                {activeAction === "test_dispatch" ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <RotateCcw className="size-3.5" />
+                )}
                 Send Test / Replay
               </button>
             </>
@@ -829,7 +963,7 @@ export default function WebhooksPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleCopySecret(selectedHook.secret)}
+                  onClick={() => void handleCopySecret(selectedHook.secret)}
                   className="inline-flex h-7 items-center gap-1 rounded-md border border-[#CFEAFB] bg-[#F2F9FE] px-2 text-xs font-medium text-[#0B4F9C] hover:bg-[#E8F5FE] dark:border-border dark:bg-muted dark:text-foreground"
                 >
                   {copiedSecret ? (
@@ -862,83 +996,124 @@ export default function WebhooksPage() {
       {/* Add Client Webhook Modal */}
       <Modal
         open={isAddOpen}
-        onClose={() => setIsAddOpen(false)}
+        onClose={() => {
+          if (isSubmitting) return;
+          setIsAddOpen(false);
+          setFieldErrors({});
+        }}
         title="Register Client Webhook"
         description="Configure a client callback URL, environment, and subscribed webhook events."
         footer={
           <>
             <button
               type="button"
-              onClick={() => setIsAddOpen(false)}
-              className="h-9 rounded-lg border border-[#CFEAFB] bg-background px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted dark:border-border"
+              disabled={isSubmitting}
+              onClick={() => {
+                setIsAddOpen(false);
+                setFieldErrors({});
+              }}
+              className="h-9 rounded-lg border border-[#CFEAFB] bg-background px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 dark:border-border"
             >
               Cancel
             </button>
             <button
               type="submit"
               form="add-webhook-form"
-              className="h-9 rounded-lg bg-[#0A84D6] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0B4F9C]"
+              disabled={isSubmitting}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0A84D6] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0B4F9C] disabled:cursor-not-allowed disabled:opacity-70"
             >
-              Create Webhook
+              {isSubmitting && <Loader2 className="size-3.5 animate-spin" />}
+              {isSubmitting ? "Creating..." : "Create Webhook"}
             </button>
           </>
         }
       >
         <form
           id="add-webhook-form"
-          onSubmit={handleAddWebhook}
+          onSubmit={(e) => void handleAddWebhook(e)}
+          noValidate
           className="space-y-4"
         >
-          {formError && (
+          {fieldErrors.submit && (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400"
+              className="flex items-center gap-2 rounded-lg border border-red-300 bg-red-50/80 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-500/40 dark:bg-red-950/20 dark:text-red-300"
             >
-              {formError}
+              <AlertCircle className="size-4 shrink-0" />
+              <span>{fieldErrors.submit}</span>
             </div>
           )}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium">
-                Webhook Name
+                Webhook Name <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
+                disabled={isSubmitting}
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  clearError("name");
+                }}
                 placeholder="e.g. Order Settlement Hook"
-                className={inputCls}
-                required
+                aria-invalid={Boolean(fieldErrors.name)}
+                className={`${inputCls} ${fieldErrors.name ? errorInputCls : ""}`}
               />
+              {fieldErrors.name && (
+                <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                  {fieldErrors.name}
+                </p>
+              )}
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium">Client</label>
+              <label className="mb-1 block text-xs font-medium">
+                Client <span className="text-red-500">*</span>
+              </label>
               <input
                 type="text"
+                disabled={isSubmitting}
                 value={client}
-                onChange={(e) => setClient(e.target.value)}
+                onChange={(e) => {
+                  setClient(e.target.value);
+                  clearError("client");
+                }}
                 placeholder="e.g. Northstar Commerce"
-                className={inputCls}
-                required
+                aria-invalid={Boolean(fieldErrors.client)}
+                className={`${inputCls} ${fieldErrors.client ? errorInputCls : ""}`}
               />
+              {fieldErrors.client && (
+                <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                  {fieldErrors.client}
+                </p>
+              )}
             </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium">
-                Endpoint URL
+                Endpoint URL <span className="text-red-500">*</span>
               </label>
               <input
                 type="url"
+                disabled={isSubmitting}
                 value={url}
-                onChange={(e) => setUrl(e.target.value)}
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  clearError("url");
+                }}
                 placeholder="https://client.example/webhooks/events"
-                className={`${inputCls} font-mono`}
-                required
+                aria-invalid={Boolean(fieldErrors.url)}
+                className={`${inputCls} font-mono ${fieldErrors.url ? errorInputCls : ""}`}
               />
+              {fieldErrors.url && (
+                <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                  {fieldErrors.url}
+                </p>
+              )}
             </div>
 
             <div>
@@ -947,8 +1122,13 @@ export default function WebhooksPage() {
               </label>
               <Select
                 value={environment}
+                disabled={isSubmitting}
                 onValueChange={(val) => {
-                  if (val !== null) setEnvironment(val as Environment)
+                  if (val !== null) {
+                    setEnvironment(val as Environment);
+                    clearError("environment");
+                    clearError("url");
+                  }
                 }}
               >
                 <SelectTrigger className={selectTriggerCls}>
@@ -957,6 +1137,7 @@ export default function WebhooksPage() {
                 <SelectContent>
                   <SelectItem value="Production">Production</SelectItem>
                   <SelectItem value="Staging">Staging</SelectItem>
+                  <SelectItem value="Development">Development</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -964,17 +1145,18 @@ export default function WebhooksPage() {
 
           <div>
             <label className="mb-1.5 block text-xs font-medium">
-              Subscribed Events
+              Subscribed Events <span className="text-red-500">*</span>
             </label>
             <div className="flex flex-wrap gap-2">
               {AVAILABLE_EVENTS.map((ev) => {
-                const checked = selectedEvents.includes(ev)
+                const checked = selectedEvents.includes(ev);
                 return (
                   <button
                     key={ev}
                     type="button"
+                    disabled={isSubmitting}
                     onClick={() => toggleEventSelection(ev)}
-                    className={`rounded-lg border px-2.5 py-1.5 font-mono text-xs font-medium transition-colors ${
+                    className={`rounded-lg border px-2.5 py-1.5 font-mono text-xs font-medium transition-colors disabled:opacity-60 ${
                       checked
                         ? "border-[#0A84D6] bg-[#0A84D6] text-white"
                         : "border-[#CFEAFB] bg-background text-muted-foreground hover:bg-[#F2F9FE] hover:text-foreground dark:border-border"
@@ -982,12 +1164,17 @@ export default function WebhooksPage() {
                   >
                     {ev}
                   </button>
-                )
+                );
               })}
             </div>
+            {fieldErrors.events && (
+              <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                {fieldErrors.events}
+              </p>
+            )}
           </div>
         </form>
       </Modal>
     </div>
-  )
+  );
 }

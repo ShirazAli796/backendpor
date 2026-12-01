@@ -23,7 +23,6 @@ export async function proxy(request: NextRequest) {
       headers: request.headers,
     });
 
-    // Hide the route from unauthenticated users and non-admins
     if (!session || session.user.role !== "ADMIN") {
       return new NextResponse("Not Found", {
         status: 404,

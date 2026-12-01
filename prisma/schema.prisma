@@ -1,4 +1,3 @@
-
 generator client {
   provider = "prisma-client"
   output   = "../app/generated/prisma"
@@ -7,7 +6,6 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
-
 
 enum Environment {
   Production
@@ -27,20 +25,19 @@ enum JobState {
   running
 }
 
-
-
 model User {
-  id            String    @id
+  id            String     @id
   name          String
   email         String
-  emailVerified Boolean   @default(false)
+  emailVerified Boolean    @default(false)
   image         String?
-   role          String    @default("VIEWER")
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  role          String     @default("VIEWER")
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
   sessions      Session[]
   accounts      Account[]
-  documents Document[]
+  documents     Document[]
+  supportTicket SupportTicket[]
 
   @@unique([email])
   @@map("user")
@@ -95,85 +92,60 @@ model Verification {
 }
 
 model Webhook {
-  id          String   @id
+  id          String  @id
   title       String
-  method      String   @default("POST")
+  method      String  @default("POST")
   path        String
   service     String
   client      String
-  environment String   @default("Production")
-  url         String? 
+  environment String  @default("Production")
+  url         String?
 
-  status      String   @default("operational")
-  activity    String   @default("active")
+  status   String @default("operational")
+  activity String @default("active")
 
-  latencyMs   Int
-  uptime      String
+  latencyMs Int
+  uptime    String
 
   createdOn   DateTime @default(now())
   description String
 
-  bars        Int[]
+  bars Int[]
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
   documents Document[]
+  supportTicket SupportTicket[]
+  apiIncident ApiIncident[]
+  apiTelemetryBucket ApiTelemetryBucket[]
 
   @@map("webhooks")
 }
 
-
-model WebhookEndpoint {
-  id            String   @id
-  name          String
-  url           String
-  client        String
-  environment   String   @default("Production")
-
-  events        String[]
-  secret        String
-
-  status        String   @default("active")
-  successRate   Float    @default(100.0)
-
-  lastDelivery  String?
-  lastCode      Int?
-
-  createdOn     DateTime @default(now())
-  samplePayload Json
-
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-
-  @@index([client])
-  @@index([status])
-  @@map("webhook_endpoints")
-}
-
-
 model CronJob {
-  id              String   @id
-  name            String
-  schedule        String
-  target          String
-  service         String
-  client          String
+  id       String @id
+  name     String
+  schedule String
+  target   String
+  service  String
+  client   String
 
-  environment     Environment
-  status          JobStatus
-  state           JobState
+  environment Environment
+  status      JobStatus
+  state       JobState
 
-  lastDurationMs  Int?
-  lastRun         DateTime?
-  nextRun         DateTime?
-  createdOn       DateTime @default(now())
+  lastDurationMs Int?
+  lastRun        DateTime?
+  nextRun        DateTime?
+  createdOn      DateTime  @default(now())
 
-  description     String
-  runs            Int[]
+  description String
+  runs        Int[]
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
   documents Document[]
+  supportTicket SupportTicket[]
 
   @@index([client])
   @@index([status])
@@ -190,9 +162,39 @@ enum DocCategory {
   Changelog
 }
 
+model WebhookEndpoint {
+  id          String @id
+  name        String
+  url         String
+  client      String
+  environment String @default("Production")
+
+  events String[]
+  secret String
+
+  status      String @default("active")
+  successRate Float  @default(100.0)
+
+  lastDelivery String?
+  lastCode     Int?
+
+  createdOn     DateTime @default(now())
+  samplePayload Json
+
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  documents Document[]
+  supportTicket SupportTicket[]
+
+  @@index([client])
+  @@index([status])
+  @@map("webhook_endpoints")
+}
+
 enum IntegrationKind {
   API
   CronJob
+  Webhook
 }
 
 model Document {
@@ -208,26 +210,169 @@ model Document {
   href         String
   highlights   String[]        @default([])
 
-  // Optional file metadata & payload
-  fileName     String?
-  fileSize     Int?
-  fileMimeType String?
-  fileContent  String?
+  // File metadata & storage location
+  fileName        String?
+  fileSize        Int?
+  fileMimeType    String?
+  fileContent     String?
+  storageProvider String  @default("local")
+  storageKey      String?
 
-  // Optional relations to existing integration entities
-  webhookId    String?
-  webhook      Webhook?        @relation(fields: [webhookId], references: [id], onDelete: SetNull)
-  cronJobId    String?
-  cronJob      CronJob?        @relation(fields: [cronJobId], references: [id], onDelete: SetNull)
-  authorId     String?
-  author       User?           @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  // Relations to API (Webhook), CronJob, or Client Webhook (WebhookEndpoint)
+  webhookId         String?
+  webhook           Webhook?         @relation(fields: [webhookId], references: [id], onDelete: SetNull)
+  cronJobId         String?
+  cronJob           CronJob?         @relation(fields: [cronJobId], references: [id], onDelete: SetNull)
+  webhookEndpointId String?
+  webhookEndpoint   WebhookEndpoint? @relation(fields: [webhookEndpointId], references: [id], onDelete: SetNull)
+  authorId          String?
+  author            User?            @relation(fields: [authorId], references: [id], onDelete: SetNull)
 
-  createdDate  DateTime        @default(now())
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  createdDate DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   @@index([category])
   @@index([kind])
   @@index([clientName])
+  @@index([webhookId])
+  @@index([cronJobId])
+  @@index([webhookEndpointId])
   @@map("documents")
+}
+
+
+model WorkspaceSetting {
+  id                       String      @id @default("default")
+  workspaceName            String      @default("Core Integration Hub")
+  workspaceSlug            String      @unique @default("core-integrations")
+  primaryContact           String      @default("ops-integrations@portal.dev")
+  region                   String      @default("eu-central-1 (Frankfurt)")
+
+  apiVersion               String      @default("v2.14 (Latest)")
+  retryPolicy              String      @default("Exponential (5 attempts)")
+  strictIdempotency        Boolean     @default(true)
+  autoPauseFailingWebhooks Boolean     @default(true)
+
+  enforce2FA               Boolean     @default(true)
+  allowedIps               String[]    @default(["198.51.100.24/32", "203.0.113.0/24"])
+
+  slackChannel             String      @default("#ops-integrations")
+  latencyThresholdMs       Int         @default(800)
+  alertOnCronFail          Boolean     @default(true)
+  alertOnKeyRotate         Boolean     @default(true)
+
+  createdAt                DateTime    @default(now())
+  updatedAt                DateTime    @updatedAt
+
+  @@map("workspace_settings")
+}
+
+enum TicketPriority {
+  low
+  normal
+  high
+  critical
+}
+
+enum TicketStatus {
+  open
+  in_progress
+  resolved
+}
+
+enum TicketCategory {
+  API_ENDPOINTS
+  WEBHOOKS
+  CREDENTIALS_AUTH
+  RATE_LIMITS_QUOTAS
+  CRON_WORKERS
+}
+
+model SupportTicket {
+  id                 String         @id @default(cuid())
+  reference          String         @unique
+  subject            String
+  category           TicketCategory @default(API_ENDPOINTS)
+  client             String
+  priority           TicketPriority @default(normal)
+  status             TicketStatus   @default(open)
+  endpointOrResource String         @default("General Workspace")
+  description        String
+  lastResponse       String
+
+  createdOn          DateTime       @default(now())
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  webhookId          String?
+  webhook            Webhook?         @relation(fields: [webhookId], references: [id], onDelete: SetNull)
+  cronJobId          String?
+  cronJob            CronJob?         @relation(fields: [cronJobId], references: [id], onDelete: SetNull)
+  webhookEndpointId  String?
+  webhookEndpoint    WebhookEndpoint? @relation(fields: [webhookEndpointId], references: [id], onDelete: SetNull)
+  authorId           String?
+  author             User?            @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([client])
+  @@index([status])
+  @@index([priority])
+  @@index([category])
+  @@map("support_tickets")
+}
+
+
+enum IncidentTone {
+  ok
+  warn
+  down
+}
+
+enum IncidentState {
+  Investigating
+  Identified
+  Resolved
+}
+
+model ApiTelemetryBucket {
+  id            String   @id @default(cuid())
+  bucketStart   DateTime
+  label         String
+  windowHours   Int      @default(2)
+  p50Ms         Int      @default(120)
+  p95Ms         Int      @default(280)
+  avgLatencyMs  Int      @default(180)
+  requestsCount Int      @default(0)
+  errorCount    Int      @default(0)
+  uptimePct     Float    @default(99.97)
+  environment   String   @default("Production")
+
+  webhookId     String?
+  webhook       Webhook? @relation(fields: [webhookId], references: [id], onDelete: SetNull)
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([bucketStart])
+  @@index([webhookId])
+  @@map("api_telemetry_buckets")
+}
+
+model ApiIncident {
+  id         String        @id @default(cuid())
+  title      String
+  status     IncidentState @default(Investigating)
+  tone       IncidentTone  @default(warn)
+  startedAt  DateTime      @default(now())
+  resolvedAt DateTime?
+
+  webhookId  String?
+  webhook    Webhook?      @relation(fields: [webhookId], references: [id], onDelete: SetNull)
+
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@index([status])
+  @@index([startedAt])
+  @@map("api_incidents")
 }

@@ -3,21 +3,23 @@
 import * as React from "react";
 import {
   Activity,
+  AlertCircle,
   Building2,
   Calendar,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Loader2,
   Pause,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Timer,
 } from "lucide-react";
 
 import { Modal } from "@/components/custom/modal";
-import { PortalLoading } from "@/components/custom/portal-loading";
 import {
   Select,
   SelectContent,
@@ -31,9 +33,27 @@ import {
            tint #CFEAFB · pale #E8F5FE · canvas #F2F9FE
 */
 
-type JobStatus = "healthy" | "delayed" | "failed";
-type JobState = "active" | "paused";
-type Environment = "Production" | "Staging";
+type JobStatus = "operational" | "paused" | "failed";
+type JobState = "active" | "idle" | "running";
+type Environment = "Production" | "Staging" | "Development";
+
+type ApiCronJobRecord = {
+  id: string;
+  name: string;
+  schedule: string;
+  target: string;
+  service: string;
+  client: string;
+  environment: Environment;
+  status: JobStatus;
+  state: JobState;
+  lastDurationMs: number | null;
+  lastRun: string | null;
+  nextRun: string | null;
+  createdOn: string;
+  description: string;
+  runs: number[];
+};
 
 type CronJob = {
   id: string;
@@ -53,157 +73,35 @@ type CronJob = {
   runs: number[];
 };
 
+type CronFormErrors = {
+  name?: string;
+  client?: string;
+  schedule?: string;
+  target?: string;
+  service?: string;
+  environment?: string;
+  state?: string;
+  status?: string;
+  duration?: string;
+  description?: string;
+  submit?: string;
+};
+
 const PAGE_SIZE = 5;
-
-const stats = [
-  {
-    label: "Scheduled Jobs",
-    value: "18",
-    hint: "16 active · 2 paused",
-    icon: Timer,
-  },
-  {
-    label: "Avg. Duration",
-    value: "420 ms",
-    hint: "p95: 1.18 s",
-    icon: Clock,
-  },
-  {
-    label: "Executions (24h)",
-    value: "14.8k",
-    hint: "99.7% completed",
-    icon: Activity,
-  },
-  {
-    label: "Success Rate",
-    value: "99.72%",
-    hint: "Last 7 days",
-    icon: CheckCircle2,
-  },
-];
-
-const initialJobs: CronJob[] = [
-  {
-    id: "cron-ledger-reconcile",
-    name: "Ledger Settlement Reconciler",
-    schedule: "*/15 * * * *",
-    target: "/jobs/payments/reconcile",
-    service: "Payments",
-    client: "Northstar Commerce",
-    environment: "Production",
-    status: "delayed",
-    state: "active",
-    lastDurationMs: 1840,
-    lastRun: "2026-11-28 00:00 UTC",
-    nextRun: "2026-11-28 00:15 UTC",
-    createdOn: "2026-07-12 09:00 UTC",
-    description:
-      "Matches authorized payment intents against bank settlement batches and flags discrepancies.",
-    runs: [35, 38, 42, 40, 48, 55, 68, 74, 82, 90, 86, 92],
-  },
-  {
-    id: "cron-crm-delta",
-    name: "CRM Delta Snapshot Sync",
-    schedule: "0 * * * *",
-    target: "/jobs/crm/delta-sync",
-    service: "CRM Sync",
-    client: "Atlas Retail Group",
-    environment: "Production",
-    status: "healthy",
-    state: "active",
-    lastDurationMs: 310,
-    lastRun: "2026-11-28 00:00 UTC",
-    nextRun: "2026-11-28 01:00 UTC",
-    createdOn: "2026-06-20 11:30 UTC",
-    description:
-      "Pulls incremental customer contact updates and syncs account metadata to downstream caches.",
-    runs: [32, 30, 34, 31, 29, 33, 30, 32, 28, 31, 30, 29],
-  },
-  {
-    id: "cron-webhook-sweep",
-    name: "Stale Webhook Retry Sweeper",
-    schedule: "*/5 * * * *",
-    target: "/jobs/webhooks/retry-sweep",
-    service: "Webhooks",
-    client: "Vanguard Logistics",
-    environment: "Production",
-    status: "healthy",
-    state: "active",
-    lastDurationMs: 195,
-    lastRun: "2026-11-28 00:15 UTC",
-    nextRun: "2026-11-28 00:20 UTC",
-    createdOn: "2026-08-04 15:10 UTC",
-    description:
-      "Re-queues timed-out webhook deliveries with jittered backoff up to the maximum retry cap.",
-    runs: [25, 28, 30, 26, 24, 27, 29, 25, 26, 28, 24, 25],
-  },
-  {
-    id: "cron-erp-nightly",
-    name: "Nightly ERP Stock Export",
-    schedule: "0 2 * * *",
-    target: "/jobs/erp/nightly-export",
-    service: "Legacy ERP",
-    client: "Meridian Manufacturing",
-    environment: "Production",
-    status: "failed",
-    state: "paused",
-    lastDurationMs: null,
-    lastRun: "2026-11-27 02:00 UTC",
-    nextRun: "Paused",
-    createdOn: "2026-05-18 08:20 UTC",
-    description:
-      "Generates daily inventory movement CSV bundles and pushes them to the legacy SFTP bridge.",
-    runs: [40, 45, 50, 70, 90, 100, 100, 100, 100, 100, 100, 100],
-  },
-  {
-    id: "cron-token-cleanup",
-    name: "Expired Session & Token Pruner",
-    schedule: "30 3 * * *",
-    target: "/jobs/auth/prune-tokens",
-    service: "Auth & Keys",
-    client: "Harbor FinTech",
-    environment: "Production",
-    status: "healthy",
-    state: "active",
-    lastDurationMs: 142,
-    lastRun: "2026-11-28 03:30 UTC",
-    nextRun: "2026-11-29 03:30 UTC",
-    createdOn: "2026-09-01 13:45 UTC",
-    description:
-      "Deletes revoked API integration tokens and expired temporary session records.",
-    runs: [20, 22, 21, 19, 23, 20, 21, 22, 20, 19, 21, 20],
-  },
-  {
-    id: "cron-staging-seed",
-    name: "Staging Fixture Reset",
-    schedule: "0 0 * * 0",
-    target: "/jobs/qa/reset-fixtures",
-    service: "Sandbox",
-    client: "Atlas Retail Group",
-    environment: "Staging",
-    status: "healthy",
-    state: "active",
-    lastDurationMs: 640,
-    lastRun: "2026-11-22 00:00 UTC",
-    nextRun: "2026-11-29 00:00 UTC",
-    createdOn: "2026-10-10 10:00 UTC",
-    description:
-      "Resets synthetic test orders and webhook payloads every Sunday in the staging environment.",
-    runs: [45, 42, 48, 44, 46, 43, 45, 47, 44, 42, 45, 43],
-  },
-];
+const CRON_FIELD_REGEX =
+  /^(\*(?:\/\d+)?|\d+(?:-\d+)?(?:\/\d+)?(?:,\d+(?:-\d+)?(?:\/\d+)?)*)$/;
 
 const statusStyle: Record<
   JobStatus,
   { label: string; cls: string; dot: string }
 > = {
-  healthy: {
-    label: "Healthy",
+  operational: {
+    label: "Operational",
     cls: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400",
     dot: "bg-emerald-500",
   },
-  delayed: {
-    label: "Delayed",
+  paused: {
+    label: "Paused",
     cls: "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400",
     dot: "bg-amber-500",
   },
@@ -218,14 +116,61 @@ const card =
   "rounded-xl border border-[#CFEAFB] bg-card shadow-sm shadow-[#0A84D6]/5 dark:border-border";
 
 const inputCls =
-  "h-9 w-full rounded-lg border border-[#CFEAFB] bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 dark:border-border";
+  "h-9 w-full rounded-lg border border-[#CFEAFB] bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-border";
+
+const errorInputCls =
+  "border-red-400 focus:border-red-500 focus:ring-red-500/20 dark:border-red-500/60";
 
 const selectTriggerCls =
-  "h-9 w-full rounded-lg border border-[#CFEAFB] bg-background px-3 text-sm text-foreground focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 dark:border-border";
+  "h-9 w-full rounded-lg border border-[#CFEAFB] bg-background px-3 text-sm text-foreground focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-border";
+
+function formatUtcTimestamp(iso?: string | null, fallback = "—"): string {
+  if (!iso) return fallback;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 16)} UTC`;
+}
+
+function isValidCronSchedule(expr: string): boolean {
+  const parts = expr.trim().split(/\s+/);
+  if (parts.length !== 5) return false;
+  return parts.every((p) => CRON_FIELD_REGEX.test(p));
+}
+
+function mapApiCronJob(rec: ApiCronJobRecord): CronJob {
+  return {
+    id: rec.id,
+    name: rec.name,
+    schedule: rec.schedule,
+    target: rec.target,
+    service: rec.service,
+    client: rec.client,
+    environment: rec.environment,
+    status: rec.status,
+    state: rec.state,
+    lastDurationMs: rec.lastDurationMs,
+    lastRun: formatUtcTimestamp(rec.lastRun, "Not run yet"),
+    nextRun:
+      rec.state === "idle" && !rec.nextRun
+        ? "Paused / Idle"
+        : formatUtcTimestamp(rec.nextRun, "Scheduled"),
+    createdOn: formatUtcTimestamp(rec.createdOn, "—"),
+    description: rec.description,
+    runs:
+      Array.isArray(rec.runs) && rec.runs.length > 0
+        ? rec.runs
+        : [30, 32, 29, 34, 31, 28, 30, 33, 29, 31, 30, 28],
+  };
+}
 
 export default function CronJobsPage() {
+  const [jobs, setJobs] = React.useState<CronJob[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
-  const [jobs, setJobs] = React.useState<CronJob[]>(initialJobs);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const [fetchError, setFetchError] = React.useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [togglingJobId, setTogglingJobId] = React.useState<string | null>(null);
+
   const [searchQuery, setSearchQuery] = React.useState("");
   const [page, setPage] = React.useState(1);
   const [activeJobId, setActiveJobId] = React.useState<string | null>(null);
@@ -240,15 +185,91 @@ export default function CronJobsPage() {
   const [environment, setEnvironment] =
     React.useState<Environment>("Production");
   const [state, setState] = React.useState<JobState>("active");
-  const [status, setStatus] = React.useState<JobStatus>("healthy");
+  const [status, setStatus] = React.useState<JobStatus>("operational");
   const [durationInput, setDurationInput] = React.useState("250");
   const [description, setDescription] = React.useState("");
-  const [formError, setFormError] = React.useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = React.useState<CronFormErrors>({});
+
+  const loadJobs = React.useCallback(async (opts?: { silent?: boolean }) => {
+    const silent = opts?.silent ?? false;
+    if (silent) {
+      setIsRefreshing(true);
+    } else {
+      setIsLoading(true);
+    }
+    setFetchError(null);
+
+    try {
+      const res = await fetch("/api/cron-jobs", {
+        method: "GET",
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to load cron jobs.");
+      }
+      const records: ApiCronJobRecord[] = Array.isArray(data?.cronJobs)
+        ? data.cronJobs
+        : [];
+      setJobs(records.map(mapApiCronJob));
+    } catch (err) {
+      setFetchError(
+        err instanceof Error ? err.message : "Unable to load cron jobs.",
+      );
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, []);
 
   React.useEffect(() => {
-    const timer = setTimeout(() => setIsLoading(false), 300);
-    return () => clearTimeout(timer);
-  }, []);
+    void loadJobs();
+  }, [loadJobs]);
+
+  const stats = React.useMemo(() => {
+    const total = jobs.length;
+    const activeCount = jobs.filter((j) => j.state === "active").length;
+    const durations = jobs
+      .map((j) => j.lastDurationMs)
+      .filter((d): d is number => typeof d === "number" && d > 0);
+    const avgMs =
+      durations.length > 0
+        ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)
+        : 0;
+    const healthyCount = jobs.filter((j) => j.status === "operational").length;
+    const successRate =
+      total > 0 ? `${((healthyCount / total) * 100).toFixed(1)}%` : "100%";
+
+    return [
+      {
+        label: "Scheduled Jobs",
+        value: String(total),
+        hint: `${activeCount} active · ${Math.max(0, total - activeCount)} non-active`,
+        icon: Timer,
+      },
+      {
+        label: "Avg. Duration",
+        value: durations.length > 0 ? `${avgMs} ms` : "—",
+        hint:
+          durations.length > 0
+            ? `Across ${durations.length} recorded runs`
+            : "No duration metrics yet",
+        icon: Clock,
+      },
+      {
+        label: "Operational Jobs",
+        value: String(healthyCount),
+        hint: `${jobs.filter((j) => j.status === "failed").length} failed · ${jobs.filter((j) => j.status === "paused").length} paused`,
+        icon: Activity,
+      },
+      {
+        label: "Healthy Ratio",
+        value: successRate,
+        hint: "Operational vs. total jobs",
+        icon: CheckCircle2,
+      },
+    ];
+  }, [jobs]);
 
   const filteredJobs = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -273,19 +294,59 @@ export default function CronJobsPage() {
 
   const selectedJob = jobs.find((j) => j.id === activeJobId) ?? null;
 
-  const toggleJobState = (id: string) => {
-    setJobs((prev) =>
-      prev.map((job) => {
-        if (job.id !== id) return job;
-        const nextState: JobState =
-          job.state === "active" ? "paused" : "active";
-        return {
-          ...job,
-          state: nextState,
-          nextRun: nextState === "paused" ? "Paused" : "2026-11-28 00:30 UTC",
-        };
-      }),
-    );
+  const clearError = (field: keyof CronFormErrors) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const toggleJobState = async (job: CronJob) => {
+    if (togglingJobId) return;
+    setTogglingJobId(job.id);
+
+    const nextState: JobState = job.state === "active" ? "idle" : "active";
+    const nextStatus: JobStatus =
+      nextState === "idle" && job.status === "operational"
+        ? "paused"
+        : nextState === "active" && job.status === "paused"
+          ? "operational"
+          : job.status;
+
+    try {
+      const res = await fetch(`/api/cron-jobs/${encodeURIComponent(job.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ state: nextState, status: nextStatus }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.cronJob) {
+          const updated = mapApiCronJob(data.cronJob as ApiCronJobRecord);
+          setJobs((prev) =>
+            prev.map((item) => (item.id === job.id ? updated : item)),
+          );
+          return;
+        }
+      }
+
+      setJobs((prev) =>
+        prev.map((item) =>
+          item.id === job.id
+            ? {
+                ...item,
+                state: nextState,
+                status: nextStatus,
+                nextRun: nextState === "idle" ? "Paused / Idle" : "Scheduled",
+              }
+            : item,
+        ),
+      );
+    } finally {
+      setTogglingJobId(null);
+    }
   };
 
   const resetForm = () => {
@@ -296,74 +357,154 @@ export default function CronJobsPage() {
     setClient("");
     setEnvironment("Production");
     setState("active");
-    setStatus("healthy");
+    setStatus("operational");
     setDurationInput("250");
     setDescription("");
-    setFormError(null);
+    setFieldErrors({});
   };
 
-  const handleAddJob = (e: React.FormEvent) => {
-    e.preventDefault();
+  const validateForm = (): CronFormErrors => {
+    const errors: CronFormErrors = {};
     const cleanName = name.trim();
+    const cleanClient = client.trim();
     const cleanSchedule = schedule.trim();
     const cleanTarget = target.trim();
     const cleanService = service.trim();
-    const cleanClient = client.trim();
     const cleanDesc = description.trim();
 
-    if (!cleanName || !cleanSchedule || !cleanTarget) {
-      setFormError("Please provide a job name, cron schedule, and target.");
-      return;
+    if (!cleanName) {
+      errors.name = "Job name is required.";
+    } else if (cleanName.length < 3) {
+      errors.name = "Job name must be at least 3 characters.";
+    } else if (cleanName.length > 100) {
+      errors.name = "Job name must be 100 characters or fewer.";
     }
-    if (!cleanClient || !cleanService) {
-      setFormError("Please enter both a client name and service.");
-      return;
+
+    if (!cleanClient) {
+      errors.client = "Client name is required.";
+    } else if (cleanClient.length < 2) {
+      errors.client = "Client name must be at least 2 characters.";
+    } else if (cleanClient.length > 100) {
+      errors.client = "Client name must be 100 characters or fewer.";
     }
 
-    const parsedDuration =
-      status === "failed" ? null : Math.max(1, Number(durationInput) || 250);
+    if (!cleanSchedule) {
+      errors.schedule = "Cron expression is required.";
+    } else if (!isValidCronSchedule(cleanSchedule)) {
+      errors.schedule =
+        "Use a valid 5-field cron expression (e.g. */15 * * * *).";
+    }
 
-    const now = new Date();
-    const stamp = `${now.toISOString().slice(0, 10)} ${now
-      .toISOString()
-      .slice(11, 16)} UTC`;
+    if (!cleanTarget) {
+      errors.target = "Worker or endpoint target is required.";
+    } else if (
+      !cleanTarget.startsWith("/") &&
+      !/^https?:\/\//i.test(cleanTarget) &&
+      !/^[a-z]+:\/\//i.test(cleanTarget)
+    ) {
+      errors.target =
+        "Target must start with '/' or a scheme (e.g. /jobs/sync).";
+    } else if (cleanTarget.length > 250) {
+      errors.target = "Target must be 250 characters or fewer.";
+    }
 
-    const newJob: CronJob = {
-      id: `cron-${Date.now()}`,
-      name: cleanName,
-      schedule: cleanSchedule,
-      target: cleanTarget,
-      service: cleanService,
-      client: cleanClient,
-      environment,
-      status,
-      state,
-      lastDurationMs: parsedDuration,
-      lastRun: stamp,
-      nextRun: state === "paused" ? "Paused" : "Scheduled (next tick)",
-      createdOn: stamp,
-      description:
-        cleanDesc ||
-        `Scheduled cron job (${cleanSchedule}) for ${cleanClient} on ${cleanService}.`,
-      runs:
-        status === "failed"
-          ? [30, 35, 55, 80, 100, 100, 100, 100, 100, 100, 100, 100]
-          : [28, 30, 29, 32, 27, 30, 31, 29, 28, 30, 29, 28],
-    };
+    if (!cleanService) {
+      errors.service = "Service name is required.";
+    } else if (cleanService.length < 2) {
+      errors.service = "Service must be at least 2 characters.";
+    } else if (cleanService.length > 80) {
+      errors.service = "Service must be 80 characters or fewer.";
+    }
 
-    setJobs((prev) => [newJob, ...prev]);
-    setPage(1);
-    setIsAddOpen(false);
-    resetForm();
+    if (status !== "failed") {
+      const parsedDuration = Number(durationInput);
+      if (
+        !durationInput.trim() ||
+        !Number.isFinite(parsedDuration) ||
+        parsedDuration < 1 ||
+        parsedDuration > 3_600_000
+      ) {
+        errors.duration = "Enter a duration between 1 and 3,600,000 ms.";
+      }
+    }
+
+    if (!cleanDesc) {
+      errors.description = "Description is required.";
+    } else if (cleanDesc.length < 10) {
+      errors.description = "Description must be at least 10 characters.";
+    } else if (cleanDesc.length > 500) {
+      errors.description = "Description must be 500 characters or fewer.";
+    }
+
+    return errors;
   };
 
-  if (isLoading) {
-    return <PortalLoading withShell={false} />;
-  }
+  const handleAddJob = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    const errors = validateForm();
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      return;
+    }
+
+    setIsSubmitting(true);
+    setFieldErrors({});
+
+    try {
+      const payload = {
+        name: name.trim(),
+        client: client.trim(),
+        schedule: schedule.trim(),
+        target: target.trim(),
+        service: service.trim(),
+        environment,
+        state,
+        status,
+        lastDurationMs: status === "failed" ? null : Number(durationInput),
+        description: description.trim(),
+      };
+
+      const res = await fetch("/api/cron-jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setFieldErrors({
+          submit: data?.error || "Failed to create cron job.",
+        });
+        return;
+      }
+
+      if (data?.cronJob) {
+        const created = mapApiCronJob(data.cronJob as ApiCronJobRecord);
+        setJobs((prev) => [created, ...prev]);
+      } else {
+        await loadJobs({ silent: true });
+      }
+
+      setPage(1);
+      setIsAddOpen(false);
+      resetForm();
+    } catch (err) {
+      setFieldErrors({
+        submit:
+          err instanceof Error
+            ? err.message
+            : "Network error while creating cron job.",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   return (
     <div className="space-y-8">
-      {/* Header + Add Cron Job Button */}
+      {/* Header + Refresh + Add Cron Job Button */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight text-[#0B4F9C] dark:text-foreground">
@@ -386,6 +527,18 @@ export default function CronJobsPage() {
 
           <button
             type="button"
+            onClick={() => void loadJobs({ silent: true })}
+            disabled={isLoading || isRefreshing}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CFEAFB] bg-white px-3 text-xs font-medium text-[#0B4F9C] transition-colors hover:bg-[#E8F5FE] disabled:cursor-not-allowed disabled:opacity-60 dark:border-border dark:bg-card dark:text-foreground dark:hover:bg-muted"
+          >
+            <RefreshCw
+              className={`size-3.5 ${isRefreshing ? "animate-spin text-[#0A84D6]" : ""}`}
+            />
+            {isRefreshing ? "Syncing..." : "Refresh"}
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               resetForm();
               setIsAddOpen(true);
@@ -397,6 +550,26 @@ export default function CronJobsPage() {
           </button>
         </div>
       </div>
+
+      {/* Fetch error banner */}
+      {fetchError && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-xl border border-red-300 bg-red-50/80 p-4 text-xs text-red-800 sm:flex-row sm:items-center sm:justify-between dark:border-red-500/40 dark:bg-red-950/20 dark:text-red-300"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="size-4 shrink-0 text-red-600 dark:text-red-400" />
+            <span>{fetchError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadJobs()}
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-red-300 bg-white px-2.5 font-semibold text-red-700 hover:bg-red-50 dark:border-red-500/40 dark:bg-card dark:text-red-200"
+          >
+            Try again
+          </button>
+        </div>
+      )}
 
       {/* Stats */}
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -424,7 +597,7 @@ export default function CronJobsPage() {
             <h2 className="text-base font-semibold">Scheduled Jobs</h2>
             <p className="text-xs text-muted-foreground">
               Showing up to {PAGE_SIZE} jobs per page · click any row to inspect
-              details and toggle active/paused state
+              details and toggle active/idle state
             </p>
           </div>
 
@@ -452,7 +625,7 @@ export default function CronJobsPage() {
                 <th className="px-3 py-3 font-medium">Schedule</th>
                 <th className="px-3 py-3 font-medium">Client</th>
                 <th className="px-3 py-3 font-medium">State</th>
-                <th className="px-3 py-3 font-medium">Health</th>
+                <th className="px-3 py-3 font-medium">Status</th>
                 <th className="px-3 py-3 font-medium">Duration</th>
                 <th className="py-3 pl-3 pr-5 text-right font-medium">
                   Trend (12h)
@@ -460,13 +633,41 @@ export default function CronJobsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E8F5FE] dark:divide-border">
-              {paginatedJobs.length === 0 ? (
+              {isLoading ? (
+                Array.from({ length: 4 }).map((_, idx) => (
+                  <tr key={`cron-skel-${idx}`}>
+                    <td className="py-3.5 pl-5 pr-3">
+                      <div className="h-4 w-44 animate-pulse rounded bg-[#E8F5FE] dark:bg-muted" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-5 w-24 animate-pulse rounded bg-[#F2F9FE] dark:bg-muted/70" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-4 w-28 animate-pulse rounded bg-[#F2F9FE] dark:bg-muted/70" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-5 w-16 animate-pulse rounded bg-[#F2F9FE] dark:bg-muted/70" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-5 w-20 animate-pulse rounded-full bg-[#E8F5FE] dark:bg-muted" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-4 w-14 animate-pulse rounded bg-[#F2F9FE] dark:bg-muted/70" />
+                    </td>
+                    <td className="py-3.5 pl-3 pr-5">
+                      <div className="ml-auto h-6 w-20 animate-pulse rounded bg-[#F2F9FE] dark:bg-muted/70" />
+                    </td>
+                  </tr>
+                ))
+              ) : paginatedJobs.length === 0 ? (
                 <tr>
                   <td
                     colSpan={7}
                     className="px-5 py-10 text-center text-xs text-muted-foreground"
                   >
-                    No cron jobs match &ldquo;{searchQuery}&rdquo;.
+                    {jobs.length === 0
+                      ? 'No cron jobs in database yet. Click "Add Cron Job" to create one.'
+                      : `No cron jobs match "${searchQuery}".`}
                   </td>
                 </tr>
               ) : (
@@ -483,7 +684,7 @@ export default function CronJobsPage() {
                           {job.name}
                         </p>
                         <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-                          {job.target} · {job.service}
+                          {job.target} · {job.service} · {job.environment}
                         </p>
                       </td>
                       <td className="px-3 py-3.5">
@@ -500,12 +701,12 @@ export default function CronJobsPage() {
                       <td className="px-3 py-3.5">
                         <span
                           className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${
-                            job.state === "active"
+                            job.state === "active" || job.state === "running"
                               ? "border-sky-200 bg-[#E8F5FE] text-[#0A6AC0] dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300"
                               : "border-slate-200 bg-slate-100 text-slate-600 dark:border-border dark:bg-muted dark:text-muted-foreground"
                           }`}
                         >
-                          {job.state === "active" ? (
+                          {job.state === "active" || job.state === "running" ? (
                             <Play className="size-2.5" />
                           ) : (
                             <Pause className="size-2.5" />
@@ -534,7 +735,7 @@ export default function CronJobsPage() {
                               className={`w-1 rounded-sm ${
                                 job.status === "failed"
                                   ? "bg-red-400"
-                                  : job.status === "delayed"
+                                  : job.status === "paused"
                                     ? "bg-amber-400"
                                     : "bg-[#5BB5F5]"
                               }`}
@@ -608,10 +809,14 @@ export default function CronJobsPage() {
             <>
               <button
                 type="button"
-                onClick={() => toggleJobState(selectedJob.id)}
-                className="mr-auto h-9 rounded-lg border border-[#CFEAFB] bg-white px-3.5 text-xs font-semibold text-[#0B4F9C] transition-colors hover:bg-[#F2F9FE] dark:border-border dark:bg-card dark:text-foreground"
+                disabled={togglingJobId === selectedJob.id}
+                onClick={() => void toggleJobState(selectedJob)}
+                className="mr-auto inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CFEAFB] bg-white px-3.5 text-xs font-semibold text-[#0B4F9C] transition-colors hover:bg-[#F2F9FE] disabled:opacity-60 dark:border-border dark:bg-card dark:text-foreground"
               >
-                {selectedJob.state === "active" ? "Pause Job" : "Resume Job"}
+                {togglingJobId === selectedJob.id && (
+                  <Loader2 className="size-3.5 animate-spin" />
+                )}
+                {selectedJob.state === "active" ? "Pause Job" : "Activate Job"}
               </button>
               <button
                 type="button"
@@ -661,7 +866,7 @@ export default function CronJobsPage() {
                 </dd>
               </div>
               <div>
-                <dt className="text-muted-foreground">State &amp; Health</dt>
+                <dt className="text-muted-foreground">State &amp; Status</dt>
                 <dd className="mt-0.5 font-mono font-semibold uppercase text-[#0A84D6]">
                   {selectedJob.state} · {statusStyle[selectedJob.status].label}
                 </dd>
@@ -681,105 +886,172 @@ export default function CronJobsPage() {
       {/* Add Cron Job Modal */}
       <Modal
         open={isAddOpen}
-        onClose={() => setIsAddOpen(false)}
+        onClose={() => {
+          if (isSubmitting) return;
+          setIsAddOpen(false);
+          setFieldErrors({});
+        }}
         title="Add Cron Job"
         description="Configure a recurring worker schedule and assign it to a client integration."
         footer={
           <>
             <button
               type="button"
-              onClick={() => setIsAddOpen(false)}
-              className="h-9 rounded-lg border border-[#CFEAFB] bg-background px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted dark:border-border"
+              disabled={isSubmitting}
+              onClick={() => {
+                setIsAddOpen(false);
+                setFieldErrors({});
+              }}
+              className="h-9 rounded-lg border border-[#CFEAFB] bg-background px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 dark:border-border"
             >
               Cancel
             </button>
             <button
               type="submit"
               form="add-cron-form"
-              className="h-9 rounded-lg bg-[#0A84D6] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0B4F9C]"
+              disabled={isSubmitting}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0A84D6] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0B4F9C] disabled:cursor-not-allowed disabled:opacity-70"
             >
-              Save Job
+              {isSubmitting && <Loader2 className="size-3.5 animate-spin" />}
+              {isSubmitting ? "Creating..." : "Save Job"}
             </button>
           </>
         }
       >
-        <form id="add-cron-form" onSubmit={handleAddJob} className="space-y-4">
-          {formError && (
+        <form
+          id="add-cron-form"
+          onSubmit={(e) => void handleAddJob(e)}
+          noValidate
+          className="space-y-4"
+        >
+          {fieldErrors.submit && (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400"
+              className="flex items-center gap-2 rounded-lg border border-red-300 bg-red-50/80 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-500/40 dark:bg-red-950/20 dark:text-red-300"
             >
-              {formError}
+              <AlertCircle className="size-4 shrink-0" />
+              <span>{fieldErrors.submit}</span>
             </div>
           )}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium">Job Name</label>
+              <label className="mb-1 block text-xs font-medium">
+                Job Name <span className="text-red-500">*</span>
+              </label>
               <input
                 type="text"
+                disabled={isSubmitting}
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  clearError("name");
+                }}
                 placeholder="e.g. Daily Invoice Digest"
-                className={inputCls}
-                required
+                aria-invalid={Boolean(fieldErrors.name)}
+                className={`${inputCls} ${fieldErrors.name ? errorInputCls : ""}`}
               />
+              {fieldErrors.name && (
+                <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                  {fieldErrors.name}
+                </p>
+              )}
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium">Client</label>
+              <label className="mb-1 block text-xs font-medium">
+                Client <span className="text-red-500">*</span>
+              </label>
               <input
                 type="text"
+                disabled={isSubmitting}
                 value={client}
-                onChange={(e) => setClient(e.target.value)}
+                onChange={(e) => {
+                  setClient(e.target.value);
+                  clearError("client");
+                }}
                 placeholder="e.g. Northstar Commerce"
-                className={inputCls}
-                required
+                aria-invalid={Boolean(fieldErrors.client)}
+                className={`${inputCls} ${fieldErrors.client ? errorInputCls : ""}`}
               />
+              {fieldErrors.client && (
+                <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                  {fieldErrors.client}
+                </p>
+              )}
             </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium">
-                Cron Expression
+                Cron Expression <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
+                disabled={isSubmitting}
                 value={schedule}
-                onChange={(e) => setSchedule(e.target.value)}
+                onChange={(e) => {
+                  setSchedule(e.target.value);
+                  clearError("schedule");
+                }}
                 placeholder="*/15 * * * *"
-                className={`${inputCls} font-mono`}
-                required
+                aria-invalid={Boolean(fieldErrors.schedule)}
+                className={`${inputCls} font-mono ${fieldErrors.schedule ? errorInputCls : ""}`}
               />
+              {fieldErrors.schedule && (
+                <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                  {fieldErrors.schedule}
+                </p>
+              )}
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium">
-                Worker / Endpoint Target
+                Worker / Endpoint Target <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
+                disabled={isSubmitting}
                 value={target}
-                onChange={(e) => setTarget(e.target.value)}
+                onChange={(e) => {
+                  setTarget(e.target.value);
+                  clearError("target");
+                }}
                 placeholder="/jobs/invoices/digest"
-                className={`${inputCls} font-mono`}
-                required
+                aria-invalid={Boolean(fieldErrors.target)}
+                className={`${inputCls} font-mono ${fieldErrors.target ? errorInputCls : ""}`}
               />
+              {fieldErrors.target && (
+                <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                  {fieldErrors.target}
+                </p>
+              )}
             </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium">Service</label>
+              <label className="mb-1 block text-xs font-medium">
+                Service <span className="text-red-500">*</span>
+              </label>
               <input
                 type="text"
+                disabled={isSubmitting}
                 value={service}
-                onChange={(e) => setService(e.target.value)}
+                onChange={(e) => {
+                  setService(e.target.value);
+                  clearError("service");
+                }}
                 placeholder="e.g. Billing Engine"
-                className={inputCls}
-                required
+                aria-invalid={Boolean(fieldErrors.service)}
+                className={`${inputCls} ${fieldErrors.service ? errorInputCls : ""}`}
               />
+              {fieldErrors.service && (
+                <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                  {fieldErrors.service}
+                </p>
+              )}
             </div>
 
             <div>
@@ -788,8 +1060,12 @@ export default function CronJobsPage() {
               </label>
               <Select
                 value={environment}
+                disabled={isSubmitting}
                 onValueChange={(val) => {
-                  if (val !== null) setEnvironment(val as Environment);
+                  if (val !== null) {
+                    setEnvironment(val as Environment);
+                    clearError("environment");
+                  }
                 }}
               >
                 <SelectTrigger className={selectTriggerCls}>
@@ -798,6 +1074,7 @@ export default function CronJobsPage() {
                 <SelectContent>
                   <SelectItem value="Production">Production</SelectItem>
                   <SelectItem value="Staging">Staging</SelectItem>
+                  <SelectItem value="Development">Development</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -808,8 +1085,12 @@ export default function CronJobsPage() {
               <label className="mb-1 block text-xs font-medium">State</label>
               <Select
                 value={state}
+                disabled={isSubmitting}
                 onValueChange={(val) => {
-                  if (val !== null) setState(val as JobState);
+                  if (val !== null) {
+                    setState(val as JobState);
+                    clearError("state");
+                  }
                 }}
               >
                 <SelectTrigger className={selectTriggerCls}>
@@ -817,25 +1098,34 @@ export default function CronJobsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="active">Active</SelectItem>
-                  <SelectItem value="paused">Paused</SelectItem>
+                  <SelectItem value="idle">Idle</SelectItem>
+                  <SelectItem value="running">Running</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium">Health</label>
+              <label className="mb-1 block text-xs font-medium">Status</label>
               <Select
                 value={status}
+                disabled={isSubmitting}
                 onValueChange={(val) => {
-                  if (val !== null) setStatus(val as JobStatus);
+                  if (val !== null) {
+                    const nextStatus = val as JobStatus;
+                    setStatus(nextStatus);
+                    clearError("status");
+                    if (nextStatus === "failed") {
+                      clearError("duration");
+                    }
+                  }
                 }}
               >
                 <SelectTrigger className={selectTriggerCls}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="healthy">Healthy</SelectItem>
-                  <SelectItem value="delayed">Delayed</SelectItem>
+                  <SelectItem value="operational">Operational</SelectItem>
+                  <SelectItem value="paused">Paused</SelectItem>
                   <SelectItem value="failed">Failed</SelectItem>
                 </SelectContent>
               </Select>
@@ -843,31 +1133,54 @@ export default function CronJobsPage() {
 
             <div>
               <label className="mb-1 block text-xs font-medium">
-                Last Duration (ms)
+                Last Duration (ms){" "}
+                {status !== "failed" && <span className="text-red-500">*</span>}
               </label>
               <input
                 type="number"
                 min={1}
-                disabled={status === "failed"}
+                max={3600000}
+                disabled={isSubmitting || status === "failed"}
                 value={status === "failed" ? "" : durationInput}
-                onChange={(e) => setDurationInput(e.target.value)}
+                onChange={(e) => {
+                  setDurationInput(e.target.value);
+                  clearError("duration");
+                }}
                 placeholder={status === "failed" ? "N/A" : "250"}
-                className={`${inputCls} disabled:opacity-50`}
+                aria-invalid={Boolean(fieldErrors.duration)}
+                className={`${inputCls} ${fieldErrors.duration ? errorInputCls : ""}`}
               />
+              {fieldErrors.duration && (
+                <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                  {fieldErrors.duration}
+                </p>
+              )}
             </div>
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium">
-              Description
+              Description <span className="text-red-500">*</span>
             </label>
             <textarea
               rows={3}
+              disabled={isSubmitting}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                clearError("description");
+              }}
               placeholder="What this scheduled job processes, retry rules, or client impact..."
-              className="w-full rounded-lg border border-[#CFEAFB] bg-background p-3 text-sm text-foreground outline-none transition-colors focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 dark:border-border"
+              aria-invalid={Boolean(fieldErrors.description)}
+              className={`w-full rounded-lg border border-[#CFEAFB] bg-background p-3 text-sm text-foreground outline-none transition-colors focus:border-[#0A84D6] focus:ring-2 focus:ring-[#1EA7E8]/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-border ${
+                fieldErrors.description ? errorInputCls : ""
+              }`}
             />
+            {fieldErrors.description && (
+              <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                {fieldErrors.description}
+              </p>
+            )}
           </div>
         </form>
       </Modal>
